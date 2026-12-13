@@ -88,7 +88,7 @@ command -v atuin >/dev/null && ok "atuin installed ($(atuin --version 2>/dev/nul
 # The CI step seeds ~/.zsh_history (a marker, a fake AWS key, a leading-space line) before installing:
 # the one-time import must bring the marker in, and the prune must drop the other two.
 if command -v atuin >/dev/null && grep -q console-ci-marker "$HOME/.zsh_history" 2>/dev/null; then
-  has() { ATUIN_SESSION="$(atuin uuid)" atuin search --cmd-only "$1" 2>/dev/null | grep -qF "$1"; }
+  has() { grep -qF "$1" < <(ATUIN_SESSION="$(atuin uuid)" atuin search --cmd-only "$1" 2>/dev/null); }
   has console-ci-marker    && ok "atuin imported the existing zsh history" || bad "atuin did not import ~/.zsh_history"
   has AKIAIOSFODNN7EXAMPLE && bad "atuin kept a secret-looking imported line (prune did not run)" || ok "atuin pruned the secret-looking line"
   has off-the-record-ci    && bad "atuin kept a leading-space line" || ok "atuin pruned the leading-space line"

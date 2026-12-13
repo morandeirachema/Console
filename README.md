@@ -874,6 +874,7 @@ Built to run on servers and privileged boxes — full details in
 │   ├── nas-sync.sh         # rsync backups to a NAS  ->  ~/.local/bin/nas-sync
 │   ├── vendor-plugins.sh   # pre-seed plugins (at their pins) for offline hosts
 │   ├── update-pins.sh      # refresh pins.lock (--check: report upstream drift)
+│   ├── screenshots.sh      # regenerate docs/screenshots from real captures (throw-away HOME)
 │   └── ci-*.sh · ci-*.py   # CI: installs, nvim pins, simulated WSL, uninstall, repo invariants
 ├── docs/screenshots/       # real captures used by MANUAL.md
 ├── .github/workflows/ci.yml    # lint + invariants, multi-distro (x86-64 + arm64) installs, nvim, WSL; weekly

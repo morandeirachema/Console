@@ -7,9 +7,10 @@
 #
 # How: a throw-away HOME at /tmp/console-demo (generic paths in the output, no username) holds a fresh
 # clone of this repo at HEAD — commit first; the prompt then shows a clean `main` — set up by
-# install.sh itself. The installed tools are borrowed by symlink (~/.local/bin, the zinit and nvim
-# data dirs, the fonts), while atuin and zoxide get fresh databases seeded from the curated history
-# below, so nothing from your own history leaks. Each shot types its command into a headless
+# install.sh itself. The installed tools are borrowed read-only: your ~/.local/bin through PATH (never
+# a symlinked dir — install.sh writes links into the demo's ~/.local/bin, which must not be yours), the
+# zinit and nvim data dirs and the fonts by symlink. atuin and zoxide get fresh databases seeded from
+# the curated history below, so nothing from your own history leaks. Each shot types its command into a headless
 # `tmux -L shots` pane running that zsh; `capture-pane -e` → scripts/ansi2html.py → headless Chrome.
 #
 # Needs: tmux, zsh, git, python3, Chrome/Chromium (CHROME=/path overrides the lookup), and a machine
@@ -57,8 +58,9 @@ setup_home() {
   mkdir -p "$SH/code" "$SH/.local/share"
   : > "$SH/.console-shots"
   git clone -q "$REPO" "$SH/code/console"
-  # borrow the installed tools; atuin/zoxide data stay local to $SH
-  [ -d "$HOME/.local/bin" ] && ln -s "$HOME/.local/bin" "$SH/.local/bin"
+  # borrow the installed tools; atuin/zoxide data stay local to $SH. ~/.local/bin is NOT symlinked:
+  # install.sh links scripts into it, which would rewrite the real one (demo_env puts it on PATH instead)
+  mkdir -p "$SH/.local/bin"
   for d in zinit nvim; do
     [ -d "$HOME/.local/share/$d" ] && ln -s "$HOME/.local/share/$d" "$SH/.local/share/$d"
   done
@@ -71,10 +73,11 @@ setup_home() {
   demo_env zoxide add "$SH/code/console" 2>/dev/null || true
 }
 
+REAL_BIN="$HOME/.local/bin"
 demo_env() {
   env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u ZDOTDIR \
       -u ATUIN_SESSION -u TMUX -u ZINIT_PIN -u CONSOLE_PINS \
-      HOME="$SH" TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "$@"
+      PATH="$SH/.local/bin:$REAL_BIN:$PATH" HOME="$SH" TERM=xterm-256color COLORTERM=truecolor LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "$@"
 }
 
 tm() { tmux -L "$SOCK" "$@"; }
@@ -112,7 +115,11 @@ if [ "${#names[@]}" -eq 0 ]; then
 fi
 for n in "${names[@]}"; do declare -F "shot_${n//-/_}" >/dev/null || die "no spec for '$n' (write shot_${n//-/_})"; done
 
+# safety net: the demo must never write outside $SH; compare the real ~/.local/bin before and after
+real_bin_state() { ls -la "$REAL_BIN" 2>/dev/null | awk '{print $1, $NF, $(NF-1), $(NF-2)}'; }
+before="$(real_bin_state)"
 setup_home
+[ "$(real_bin_state)" = "$before" ] || die "setup changed your real $REAL_BIN — aborting (please report)"
 for n in "${names[@]}"; do
   # a spec sets COLS/ROWS and then types: a dry pass (no-op typing) reads the size, then the real one
   COLS=100; ROWS=50; DRYSPEC=1; "shot_${n//-/_}"; DRYSPEC=0
@@ -121,5 +128,6 @@ for n in "${names[@]}"; do
   render "$n"
 done
 tm kill-server 2>/dev/null || true
+[ "$(real_bin_state)" = "$before" ] || die "the shots changed your real $REAL_BIN — check it"
 [ "${SHOTS_KEEP:-0}" = 1 ] && echo "▶ kept $SH" || rm -rf "$SH"
 echo "✓ done — review the images before committing"

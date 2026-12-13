@@ -4,7 +4,7 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
-## Unreleased
+## 0.2.0 — 2026-12-13
 
 ### Added
 
@@ -25,6 +25,10 @@ that was tagged as a release carries its version (the first tag is `0.1.1`). New
   `scripts/update-pins.sh` refreshes it (`--check` reports drift); `vendor-plugins.sh` bundles the pinned
   commits and takes its plugin list from it; `CONSOLE_PINS=latest` opts out. Pushes test the pins, the
   weekly CI run tests upstream `latest`, and the invariants check fails if a fetch is not pinned.
+- `scripts/screenshots.sh` regenerates `docs/screenshots/` the way CLAUDE.md always described (throw-away
+  HOME, clone of HEAD, fresh atuin/zoxide history, headless tmux → HTML → Chrome); it was never in the
+  repo. `doctor.png` and `dry-run.png` are regenerated with it — the old `dry-run.png` showed a private
+  scratch path and the pre-0.2 output.
 - starship and zoxide install from a **SHA256-verified GitHub release** when the distro has no package
   (Ubuntu has no starship), instead of their `curl | sh` installers, which remain only for a CPU with no
   release build.
@@ -58,6 +62,10 @@ that was tagged as a release carries its version (the first tag is `0.1.1`). New
   only those, since openSUSE's `busybox-gawk` conflicts with `gawk` and aborted the whole transaction.
 - **Fedora: no `tldr`** — Fedora dropped the `tealdeer` package; its `tldr` package (the official
   client, same command) is now the fallback.
+- **atuin: a good history import was reported as failed, and secrets were never pruned.** `atuin history
+  prune` refuses to run without `$ATUIN_SESSION` (set only inside an interactive shell with atuin
+  loaded); install.sh now gives it a session id and reports import and prune failures separately. CI's
+  extras jobs now seed a history file and assert the import and the prune.
 - `--dry-run` no longer announces a Nerd Font install when the font is already there, and `--doctor`
   finds the brew-installed font on macOS without `fc-list` (it used to say it could not verify it).
 - Five `cmd | grep -q` checks (the git-delta include in install/uninstall, two CI assertions) could

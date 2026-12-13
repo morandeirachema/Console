@@ -97,10 +97,12 @@ tools themselves already did) — never write a literal `$HOME/.config` in a new
 `starship/starship.toml` must contain its pill caps (U+E0B6/U+E0B4) and icons; check with
 `python3 -c "t=open('starship/starship.toml',encoding='utf-8').read(); print(len([c for c in t if ord(c)>=0xE000]))"`
 (expect ~56). The README prompt sample and MANUAL screenshots depend on them.
-**Screenshots** in `docs/screenshots/` are real captures: a headless `tmux -L shots` pane running the repo's
-zsh in a throw-away HOME (symlinks to the real `.config`/`.local`, a curated `.zsh_history`, isolated atuin
-and zoxide DBs so nothing private leaks), `capture-pane -e` → a small ANSI-to-HTML script → headless Chrome.
-Regenerate them the same way rather than pasting terminal screenshots with personal data.
+**Screenshots** in `docs/screenshots/` are real captures, made by `scripts/screenshots.sh` (+ `scripts/ansi2html.py`):
+a headless `tmux -L shots` pane running the repo's zsh in a throw-away HOME at `/tmp/console-demo` (a clone of HEAD,
+the installed tools borrowed by symlink, fresh atuin/zoxide DBs seeded from a curated history, so nothing private
+leaks), `capture-pane -e` → HTML → headless Chrome. Commit first (the clone is of HEAD), run
+`scripts/screenshots.sh <name>…`, review the PNGs. Each shot is a `shot_<name>` spec in the script; only `doctor` and
+`dry-run` have one so far — add a spec when another shot needs regenerating, never paste a terminal screenshot.
 Tools that are often absent from distro repos (lazygit, neovim, atuin, sesh, superfile, carapace, fabric, starship,
 zoxide, tree-sitter, fzf) have
 `install_*_release` helpers that fetch the right arch tarball from GitHub into `~/.local/bin` and verify its
