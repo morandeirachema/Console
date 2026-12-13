@@ -27,8 +27,11 @@ else bad "--doctor reports problems after install:"; ./install.sh --doctor "${fl
 
 # --- tmux config loads and prefix+f is wired to the picker ---
 if command -v tmux >/dev/null; then
+  # openSUSE builds tmux with its socket dir under /run/tmux, which systemd-tmpfiles creates on a real
+  # box but nothing creates in a container — point it at /tmp for this probe
+  export TMUX_TMPDIR="${TMUX_TMPDIR:-/tmp}"
   tmux -L ci -f "$HOME/.config/tmux/tmux.conf" new-session -d -s ci 'sleep 2' 2>/dev/null
-  if tmux -L ci list-keys 2>/dev/null | grep -q sesh-picker; then ok "tmux.conf loads; prefix+f → sesh-picker"
+  if grep -q sesh-picker < <(tmux -L ci list-keys 2>/dev/null); then ok "tmux.conf loads; prefix+f → sesh-picker"
   else bad "tmux.conf: prefix+f not bound to sesh-picker"; fi
   tmux -L ci kill-server 2>/dev/null
 else bad "tmux missing"; fi
@@ -39,7 +42,7 @@ else bad "tmux missing"; fi
 # --- uninstall twice: idempotent, include removed ---
 ./uninstall.sh >/dev/null 2>&1 || bad "uninstall failed"
 ./uninstall.sh >/dev/null 2>&1 && ok "uninstall is idempotent (second run exits 0)" || bad "second uninstall failed"
-git config --global --get-all include.path 2>/dev/null | grep -q delta.gitconfig && bad "git-delta include still present" || ok "git-delta include removed"
+grep -q delta.gitconfig < <(git config --global --get-all include.path 2>/dev/null) && bad "git-delta include still present" || ok "git-delta include removed"
 bash scripts/ci-uninstall-check.sh "$name" >/dev/null || bad "ci-uninstall-check failed after uninstall"
 
 # --- README restore recipe: the newest backup that holds a .zshrc, copied back over the now-empty paths ---

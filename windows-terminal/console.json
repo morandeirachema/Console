@@ -1,10 +1,10 @@
 {
   "$help": "https://aka.ms/terminal-documentation",
   "$schema": "https://aka.ms/terminal-profiles-schema",
-  "//": "Windows Terminal fragment installed by install.sh on WSL into %LOCALAPPDATA%\\Microsoft\\Windows Terminal\\Fragments\\console\\. Adds a colour scheme and a 'console (WSL)' profile; your own settings.json is never edited. Font: install JetBrainsMono Nerd Font on Windows (winget install DEVCOM.JetBrainsMonoNerdFont).",
+  "//": "Windows Terminal fragment installed by install.sh on WSL into %LOCALAPPDATA%\\Microsoft\\Windows Terminal\\Fragments\\console\\. Adds a colour scheme and a 'Console (WSL)' profile; your own settings.json is never edited. Font: install JetBrainsMono Nerd Font on Windows (winget install DEVCOM.JetBrainsMonoNerdFont).",
   "schemes": [
     {
-      "name": "Catppuccin Mocha (console)",
+      "name": "Catppuccin Mocha (Console)",
       "background": "#1E1E2E",
       "foreground": "#CDD6F4",
       "cursorColor": "#F5E0DC",
@@ -29,9 +29,9 @@
   ],
   "profiles": [
     {
-      "name": "console (WSL)",
+      "name": "Console (WSL)",
       "commandline": "wsl.exe ~",
-      "colorScheme": "Catppuccin Mocha (console)",
+      "colorScheme": "Catppuccin Mocha (Console)",
       "font": { "face": "JetBrainsMono Nerd Font", "size": 12 },
       "padding": "10",
       "opacity": 98,

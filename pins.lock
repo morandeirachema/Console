@@ -1,0 +1,28 @@
+# pins.lock — the exact version of everything Console fetches from GitHub, for reproducible installs:
+# install.sh's release-binary fallbacks and the Nerd Font (release tags), zinit and the zsh plugins
+# loaded by zsh/.zshrc, and the tmux plugins (commits). Packages from your distro/brew are not listed —
+# their versions come from the distro release. Opt out for one run: CONSOLE_PINS=latest.
+# Refresh with scripts/update-pins.sh (then let CI test it before committing).
+# kind   repo                                         ref
+release  jesseduffield/lazygit                        v0.68.0
+release  atuinsh/atuin                                v18.28.0
+release  joshmedeski/sesh                             v2.37.0
+release  yorukot/superfile                            v1.6.1
+release  junegunn/fzf                                 v0.75.0
+release  carapace-sh/carapace-bin                     v1.8.6
+release  danielmiessler/fabric                        v1.4.604
+release  neovim/neovim                                v0.13.0
+release  tree-sitter/tree-sitter                      v0.27.2
+release  starship/starship                            v1.28.0
+release  ajeetdsouza/zoxide                           v0.11.0
+release  ryanoasis/nerd-fonts                         v3.5.1
+zinit    zdharma-continuum/zinit                      f596731343d05b5b28980aba7e93d88db0987cc3
+zsh      zdharma-continuum/fast-syntax-highlighting   4672ad5dd9ad68a7effc1476d65afb7c584ce2b3
+zsh      zsh-users/zsh-completions                    cd09686037aaaaf5fa13f820d69461f98fa7b6fe
+zsh      zsh-users/zsh-autosuggestions                85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
+zsh      Aloxaf/fzf-tab                               24105b15714bfec37989ed5c5b6e60f572253019
+zsh      MichaelAquilina/zsh-you-should-use           5f3d129864ee4505043d88c3486224f1d75b692e
+zsh      zsh-users/zsh-history-substring-search       a0bdb0d47dbaba31dba2db7af8c48a5d9c74049a
+tmux     tmux-plugins/tpm                             e261deb1b47614eed3400089ce7197dc68acc4eb
+tmux     tmux-plugins/tmux-resurrect                  cff343cf9e81983d3da0c8562b01616f12e8d548
+tmux     tmux-plugins/tmux-continuum                  0698e8f4b17d6454c71bf5212895ec055c578da0

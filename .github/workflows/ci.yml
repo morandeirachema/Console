@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"   # weekly: upstream drift (distro packages, release assets, pins) shows up without a push
+
+# Pushes and PRs test pins.lock (reproducible). The weekly run tests upstream `latest` instead
+# (CONSOLE_PINS=latest, passed into the containers), so a breaking release shows up before the pins move.
+env:
+  CONSOLE_PINS: ${{ github.event_name == 'schedule' && 'latest' || '' }}
 
 # Least privilege: CI only reads the repo. The token below is used solely to
 # raise the GitHub API rate limit for release-binary version lookups.
@@ -17,17 +24,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false   # the checkout is bind-mounted into containers that run the PR's own scripts
-      - name: Install zsh + shellcheck
-        run: sudo apt-get update && sudo apt-get install -y zsh shellcheck
+      - name: Install zsh + YAML parser
+        run: sudo apt-get update && sudo apt-get install -y zsh python3-yaml
       - name: shellcheck (shell scripts)
+        # pinned image, not Ubuntu's package: that one lags several releases (it missed SC2337, the
+        # `cmd | grep -q` race under pipefail) — bump the tag deliberately
         run: |
-          shellcheck --severity=warning --shell=bash install.sh uninstall.sh scripts/*.sh
+          sc() { docker run --rm -e LC_ALL=C.UTF-8 -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:v0.12.0 "$@"; }
+          sc --severity=warning --shell=bash install.sh uninstall.sh scripts/*.sh
           # bootstrap.sh is POSIX sh on purpose — it runs before bash is guaranteed
-          shellcheck --severity=warning --shell=sh bootstrap.sh
-      - name: bash -n (install.sh) / sh -n (bootstrap.sh)
+          sc --severity=warning --shell=sh bootstrap.sh
+      - name: bash -n (install.sh, uninstall.sh, scripts) / sh -n (bootstrap.sh)
         run: |
-          bash -n install.sh
-          bash -n scripts/sesh-picker.sh scripts/tmux-sessionizer.sh scripts/nas-sync.sh
+          for f in install.sh uninstall.sh scripts/*.sh; do bash -n "$f"; done
           sh   -n bootstrap.sh
           dash -n bootstrap.sh   # stricter POSIX parse than bash-as-sh
       - name: zsh -n (zsh configs)
@@ -49,6 +58,8 @@ jobs:
           if command -v ghostty >/dev/null; then ghostty +validate-config --config-file=ghostty/config; fi
       - name: Validate git-delta fragment
         run: git config -f git/delta.gitconfig --list
+      - name: Repo invariants (terminal parity, atuin, starship glyphs, security posture, JSON/YAML)
+        run: python3 -I scripts/ci-invariants-check.py
       - name: --dry-run and --doctor exit 0 and touch nothing
         run: |
           # run against an isolated empty HOME so any stray write is detectable
@@ -64,9 +75,18 @@ jobs:
           echo "✓ dry-run + doctor: exit 0, zero writes"
       - name: Release helpers refuse a bad checksum (offline unit test)
         run: bash scripts/ci-checksum-check.sh
+      - name: Upstream versions newer than pins.lock (informational)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/update-pins.sh --check
       - name: markdownlint (docs)
-        # pinned so a new release's rules can't turn CI red without a docs change
-        run: npx --yes markdownlint-cli2@0.23.3 "**/*.md" "#node_modules"
+        # SHA-pinned like checkout, so new rules arrive only through a Dependabot PR
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: |
+            **/*.md
+            #node_modules
       - name: Lua parse (nvim config)
         run: |
           sudo apt-get install -y lua5.4
@@ -81,6 +101,11 @@ jobs:
         include:
           - name: ubuntu
             image: ubuntu:24.04
+            prep: apt-get update && apt-get install -y sudo git curl ca-certificates zsh
+            args: --minimal --no-chsh -y
+            zshrc: /root/.zshrc
+          - name: debian
+            image: debian:stable
             prep: apt-get update && apt-get install -y sudo git curl ca-certificates zsh
             args: --minimal --no-chsh -y
             zshrc: /root/.zshrc
@@ -128,7 +153,7 @@ jobs:
           persist-credentials: false   # the checkout is bind-mounted into containers that run the PR's own scripts
       - name: Smoke test on ${{ matrix.name }}
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo "${{ matrix.image }}" bash -ec '
+          docker run --rm -e CONSOLE_PINS -v "$PWD:/repo" -w /repo "${{ matrix.image }}" bash -ec '
             ${{ matrix.prep }}
             ${{ matrix.pre }}
             ./install.sh ${{ matrix.args }}
@@ -240,7 +265,7 @@ jobs:
 
   extras:
     needs: lint
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -248,6 +273,17 @@ jobs:
           - name: ubuntu
             image: ubuntu:24.04
             prep: apt-get update && apt-get install -y sudo git curl ca-certificates zsh
+          # same image on an arm64 runner: every release-binary fallback must find its arm64 asset
+          - name: ubuntu-arm64
+            image: ubuntu:24.04
+            runner: ubuntu-24.04-arm
+            prep: apt-get update && apt-get install -y sudo git curl ca-certificates zsh
+          - name: debian
+            image: debian:stable
+            prep: apt-get update && apt-get install -y sudo git curl ca-certificates zsh
+          - name: opensuse
+            image: opensuse/tumbleweed:latest
+            prep: zypper -n install sudo git curl zsh
           - name: fedora
             image: fedora:latest
             prep: dnf install -y sudo git curl zsh
@@ -266,7 +302,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}   # authenticated API calls → no rate limit
         run: |
-          docker run --rm -e GITHUB_TOKEN -v "$PWD:/repo" -w /repo "${{ matrix.image }}" bash -ec '
+          docker run --rm -e GITHUB_TOKEN -e CONSOLE_PINS -v "$PWD:/repo" -w /repo "${{ matrix.image }}" bash -ec '
             ${{ matrix.prep }}
             echo PRE-INSTALL-MARKER > "$HOME/.zshrc"   # exercise the pre-change backup
             ./install.sh --no-nvim --no-font --no-chsh -y
@@ -274,4 +310,45 @@ jobs:
             bash scripts/ci-zsh-check.sh
             # second run idempotent, tmux/sesh-picker wired, uninstall twice, restore recipe
             bash scripts/ci-lifecycle-check.sh ${{ matrix.name }} --no-nvim --no-font --no-chsh -y
+          '
+
+  # Every other job skips the Neovim step (--minimal / --no-nvim), so the nvim + tree-sitter release
+  # fallbacks and the pinned plugin install never ran in CI — and neovim dropping its .sha256sum
+  # files broke that fallback unseen. Ubuntu's own nvim is too old, so this exercises the fallback.
+  nvim:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false   # the checkout is bind-mounted into containers that run the PR's own scripts
+      - name: Neovim + LazyVim at the pinned plugin versions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # authenticated API calls → no rate limit
+        run: |
+          docker run --rm -e GITHUB_TOKEN -e CONSOLE_PINS -v "$PWD:/repo" -w /repo ubuntu:24.04 bash -ec '
+            apt-get update && apt-get install -y sudo git curl ca-certificates zsh python3
+            ./install.sh --no-font --no-chsh -y
+            bash scripts/ci-nvim-check.sh
+          '
+
+  # GitHub has no WSL runner: fake /proc/version and the Windows interop binaries inside a container
+  # (see the script) so the WSL branch of install.sh and aliases.zsh runs for real.
+  wsl:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false   # the checkout is bind-mounted into containers that run the PR's own scripts
+      - name: Simulated WSL (Ubuntu)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # SYS_ADMIN: the script bind-mounts its fake /proc/version from inside the container
+          docker run --rm -e GITHUB_TOKEN -e CONSOLE_PINS --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+            -v "$PWD:/repo" -w /repo ubuntu:24.04 bash -ec '
+            apt-get update && apt-get install -y sudo git curl ca-certificates zsh
+            bash scripts/ci-wsl-check.sh --no-nvim
           '

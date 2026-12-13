@@ -1,0 +1,15 @@
+# Keeps the SHA-pinned actions in ci.yml current (actions/checkout, the markdownlint action):
+# Dependabot rewrites the pinned SHA and its `# vX` comment in one PR, which CI then tests.
+# Not covered: the koalaman/shellcheck image tag in a run: line, and the release binaries install.sh
+# fetches at `latest` — those are bumped by hand (see ROADMAP.md › Future ideas).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"

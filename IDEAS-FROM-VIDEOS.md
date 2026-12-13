@@ -2,7 +2,7 @@
 
 > **Status:** **P1 implemented** on 2026-07-11 (tmux-sessionizer, fabric, pass,
 > deeper fzf previews) — see the *Done* markers below and `ROADMAP.md`. P2/P3
-> remain as a shortlist to evaluate, mapped onto what `console` already has.
+> remain as a shortlist to evaluate, mapped onto what Console already has.
 > **Compiled:** 2026-07-11.
 
 ## Sources
@@ -167,7 +167,7 @@ decision is explicit, not an oversight:
 - **Self-hosted git** — Forgejo (video 1). <https://forgejo.org>
 - Browser choice / privacy (video 1).
 
-If any of these are wanted, they should be their **own** repo/setup, not folded into `console`.
+If any of these are wanted, they should be their **own** repo/setup, not folded into Console.
 
 ---
 

@@ -40,8 +40,9 @@ less safe. See [`ROADMAP.md`](ROADMAP.md) for what's still planned.
 
 ## Supply chain
 
-- Tools install from your **distro/Homebrew package manager first**; the piped
-  `curl | sh` installers (starship, zoxide) are a labelled fallback only.
+- Tools install from your **distro/Homebrew package manager first**, else from a SHA256-verified
+  GitHub release; starship's and zoxide's piped `curl | sh` installers remain only for a CPU with
+  no release build (neither x86-64 nor arm64), and say so when used.
 - **`bootstrap.sh` is download-then-run, never `curl | sh`.** It exists only to
   install `git` on a box that has none (you cannot clone this repo without it), and
   it does that through your package manager like everything else. The README tells
@@ -55,18 +56,20 @@ less safe. See [`ROADMAP.md`](ROADMAP.md) for what's still planned.
   CI unit-tests the refusal offline (`scripts/ci-checksum-check.sh`). Version lookups hit the GitHub API and use `GITHUB_TOKEN`/`GH_TOKEN`
   when set (only to lift the anonymous rate limit; the token is never sent to the
   download CDN).
-- **Pin zinit** for reproducible/air-gapped builds by exporting `ZINIT_PIN=<sha>`
-  before the shell starts (in `~/.zshenv`, not `~/.zshrc.local`). The pin is fetched
-  explicitly into the shallow clone; a pin that cannot be fetched is reported, not ignored.
+- **Everything fetched from GitHub is pinned** in `pins.lock`: release tags for the downloaded tools
+  and the Nerd Font, exact commits for zinit, the zsh plugins and the tmux plugins (and
+  `nvim/lazy-lock.json` for LazyVim). A pinned commit is fetched explicitly into the shallow clone; one
+  that cannot be fetched is reported, not ignored. `ZINIT_PIN` in `~/.zshenv` still overrides zinit's
+  pin; `CONSOLE_PINS=latest` opts out. CI tests the pins on every push and upstream `latest` weekly.
   The zinit *plugins*, tpm and its plugins still track their default branches — pinning them
   is on the roadmap.
 - **Arch note:** `pkg_install` runs `pacman -Syu --needed`, i.e. a full system upgrade
   alongside the requested packages, because `-Sy` + `-S` partial upgrades are unsupported on Arch.
 - **Air-gapped:** run `./install.sh --offline` to skip every internet fetch
-  (packages then come from your internal mirror). The remaining network steps happen
-  on first *launch*, not install: zinit cloning itself + plugins on the first shell, and
-  lazy.nvim cloning LazyVim + plugins on the first `nvim` (lazy's update checker also
-  polls GitHub periodically). Pre-seed `~/.local/share/zinit` (`scripts/vendor-plugins.sh`)
+  (packages then come from your internal mirror). The remaining network steps: install.sh
+  (without `--offline`) has lazy.nvim clone LazyVim + plugins at the `lazy-lock.json` commits, and
+  zinit clones itself + plugins on the first shell; with `--offline` the LazyVim clone moves to the
+  first `nvim` launch (lazy's update checker also polls GitHub periodically). Pre-seed `~/.local/share/zinit` (`scripts/vendor-plugins.sh`)
   and `~/.local/share/nvim` on locked-down hosts, or keep nvim off them (`--no-nvim`).
 - **CI** checks out with `persist-credentials: false` and pins actions by commit SHA, so the
   read-only token never lands in the `.git/config` that is bind-mounted into the test containers.

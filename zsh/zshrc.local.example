@@ -3,9 +3,10 @@
 #
 #   cp zsh/zshrc.local.example ~/.zshrc.local && chmod 600 ~/.zshrc.local
 
-# --- Reproducible zinit (optional): pin to a commit for air-gapped/prod hosts ---
-# NOT here: this file is sourced after zinit has cloned itself. Put the line in ~/.zshenv:
-#   export ZINIT_PIN="<zinit-commit-sha>"
+# --- Pins: zinit and every plugin are already pinned by the repo's pins.lock ---
+# Overrides go NOT here (this file is sourced after zinit has cloned itself) but in ~/.zshenv:
+#   export ZINIT_PIN="<zinit-commit-sha>"   # a different zinit commit for this host
+#   export CONSOLE_PINS=latest              # follow the branch tips instead of pins.lock
 
 # --- ssh-agent (opt-in): start a plain agent only if your platform doesn't ---
 # if [ -z "${SSH_AUTH_SOCK:-}" ] && command -v ssh-agent >/dev/null; then

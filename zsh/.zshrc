@@ -1,5 +1,5 @@
 # ============================================================
-#  ~/.zshrc  —  chema's zsh console
+#  ~/.zshrc  —  Console, chema's zsh setup
 #  Managed as dotfiles; symlinked here from the repo.
 #  Stack: zinit (plugins) + starship (prompt) + fzf + zoxide
 # ============================================================
@@ -52,9 +52,18 @@ bindkey "^[[1;5D" backward-word
 #  https://github.com/zdharma-continuum/zinit
 # ------------------------------------------------------------
 ZINIT_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/zinit/zinit.git"
-# For reproducible / air-gapped installs, pin zinit to a commit or tag by
-# exporting ZINIT_PIN before the shell starts (e.g. in ~/.zshenv). Empty = latest.
-: "${ZINIT_PIN:=}"
+# Exact commits for zinit and every plugin below come from the repo's pins.lock (read once here, no
+# fork). CONSOLE_PINS=latest follows the branch tips instead; ZINIT_PIN (e.g. in ~/.zshenv) still
+# overrides zinit's own pin. Pins apply when a plugin is cloned; `zinit update` keeps the ver ice.
+typeset -gA _cp
+if [[ "${CONSOLE_PINS:-}" != latest && -r "${ZDOTREPO:h}/pins.lock" ]]; then
+  for _l in "${(@f)$(<"${ZDOTREPO:h}/pins.lock")}"; do
+    _w=(${=_l})
+    [[ ${_w[1]} == (zinit|zsh) && -n ${_w[3]} && ${_w[3]} != - ]] && _cp[${_w[2]}]=${_w[3]}
+  done
+  unset _l _w
+fi
+: "${ZINIT_PIN:=${_cp[zdharma-continuum/zinit]}}"
 # A failed clone (offline / air-gapped box) drops this marker so later shells
 # don't retry the network on every startup. `rm` it to try again.
 ZINIT_FAILED="${ZINIT_HOME:h}/.clone-failed"
@@ -91,12 +100,13 @@ if [[ -r "$ZINIT_HOME/zinit.zsh" ]]; then
   # insecure (world/group-writable) fpath dirs instead of loading them or
   # prompting. Do NOT use -C here: it bypasses the check entirely, which on a
   # shared/hardened host is a completion-injection (privesc) risk.
+  # ${_cp[repo]:+ver…} adds a `ver<commit>` ice only when pins.lock pins that plugin (empty → no ice)
   zinit wait lucid light-mode for \
-    atinit"ZINIT[COMPINIT_OPTS]=-i; zicompinit; zicdreplay" \
+    atinit"ZINIT[COMPINIT_OPTS]=-i; zicompinit; zicdreplay" ${_cp[zdharma-continuum/fast-syntax-highlighting]:+ver${_cp[zdharma-continuum/fast-syntax-highlighting]}} \
         zdharma-continuum/fast-syntax-highlighting \
-    blockf \
+    blockf ${_cp[zsh-users/zsh-completions]:+ver${_cp[zsh-users/zsh-completions]}} \
         zsh-users/zsh-completions \
-    atload"!_zsh_autosuggest_start" \
+    atload"!_zsh_autosuggest_start" ${_cp[zsh-users/zsh-autosuggestions]:+ver${_cp[zsh-users/zsh-autosuggestions]}} \
         zsh-users/zsh-autosuggestions
 
   # Second wave: fzf-tab (must load after compinit), you-should-use
@@ -105,9 +115,10 @@ if [[ -r "$ZINIT_HOME/zinit.zsh" ]]; then
   # turbo mode the widget does not exist until the plugin is sourced.
   YSU_MESSAGE_POSITION="after"
   zinit wait lucid light-mode for \
-    Aloxaf/fzf-tab \
-    MichaelAquilina/zsh-you-should-use \
+    ${_cp[Aloxaf/fzf-tab]:+ver${_cp[Aloxaf/fzf-tab]}} Aloxaf/fzf-tab \
+    ${_cp[MichaelAquilina/zsh-you-should-use]:+ver${_cp[MichaelAquilina/zsh-you-should-use]}} MichaelAquilina/zsh-you-should-use \
     atload'bindkey "^[[A" history-substring-search-up; bindkey "^[[B" history-substring-search-down; bindkey "^P" history-substring-search-up; bindkey "^N" history-substring-search-down' \
+    ${_cp[zsh-users/zsh-history-substring-search]:+ver${_cp[zsh-users/zsh-history-substring-search]}} \
         zsh-users/zsh-history-substring-search
 else
   # No zinit (clone failed / offline): still give the shell working completion.
@@ -203,7 +214,7 @@ if [[ -f "$HOME/.zshrc.local" && -O "$HOME/.zshrc.local" ]]; then
   if (( ! ($(zstat +mode "$HOME/.zshrc.local" 2>/dev/null || echo 0) & 8#022) )); then
     source "$HOME/.zshrc.local"
   else
-    print -u2 "console: ~/.zshrc.local is group/world-writable — not sourced (chmod 600 it)"
+    print -u2 "Console: ~/.zshrc.local is group/world-writable — not sourced (chmod 600 it)"
   fi
 fi
 

@@ -29,7 +29,7 @@ unlink_if_ours() {
 }
 
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
-info "Removing console symlinks…"
+info "Removing Console symlinks…"
 unlink_if_ours "$HOME/.zshrc"
 unlink_if_ours "$CONFIG/zsh/.zshrc"            # --xdg layout
 unlink_if_ours "$CONFIG/starship.toml"
@@ -59,17 +59,21 @@ fi
 
 # Remove the git-delta include (leave the rest of ~/.gitconfig untouched).
 frag="$REPO_DIR/git/delta.gitconfig"
-if git config --global --get-all include.path 2>/dev/null | grep -qxF "$frag"; then
-  [ "$DRY" -eq 1 ] && info "[dry-run] would remove the git-delta include from ~/.gitconfig" ||
-  git config --global --unset-all include.path "$frag" 2>/dev/null \
-    && ok "removed git-delta include" \
-    || warn "could not auto-remove the include — edit ~/.gitconfig by hand"
+if grep -qxF "$frag" < <(git config --global --get-all include.path 2>/dev/null); then
+  # if/else, not `dry && info || git && ok || warn`: that chain also ran `ok` in a dry run
+  if [ "$DRY" -eq 1 ]; then
+    info "[dry-run] would remove the git-delta include from ~/.gitconfig"
+  elif git config --global --unset-all include.path "$frag" 2>/dev/null; then
+    ok "removed git-delta include"
+  else
+    warn "could not auto-remove the include — edit ~/.gitconfig by hand"
+  fi
 fi
 
 echo
 [ "$DRY" -eq 1 ] && { info "[dry-run] nothing was changed"; exit 0; }
 ok "Uninstalled. Packages and plugins were left in place."
-info "Restore your previous config from the newest console backup, if any:"
+info "Restore your previous config from the newest Console backup, if any:"
 BACKUPS="$HOME/backup/zsh"
 if [ -d "$BACKUPS" ]; then
   # shellcheck disable=SC2012  # newest backup dir; ls -t is fine for a hint

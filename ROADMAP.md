@@ -46,11 +46,16 @@ still worth doing. Priority: **P1 = do next**, P2 = nice, P3 = later.
 - **Gate-able prompt** — `kubernetes`/`aws` segments ship with commented
   `detect_*` filters to scope them to infra dirs.
 
-## P1 — last mile
+## ✅ Done (P1 — deeper pinning, 2026-12)
 
-- **Deeper pinning.** A full plugin lockfile (exact commit per plugin) and
-  per-distro tool-version pins for byte-reproducible rebuilds. `ZINIT_PIN` +
-  `scripts/vendor-plugins.sh` cover the common cases; this is what's left.
+- **`pins.lock`** pins everything Console fetches from GitHub: the release tag of every downloaded tool
+  (lazygit, atuin, sesh, superfile, fzf, carapace, fabric, neovim, tree-sitter, starship, zoxide) and the
+  Nerd Font, and the exact commit of zinit, the six zsh plugins (`ver` ices) and the three tmux plugins.
+  `scripts/update-pins.sh` refreshes it (`--check` reports drift); `vendor-plugins.sh` bundles the pinned
+  commits; the invariants check proves every fetch is covered. Pushes test the pins, the weekly run tests
+  upstream `latest`.
+- Distro and Homebrew packages are deliberately not pinned here: their versions are fixed by the distro
+  release you run, and `--offline` with your own mirror is the byte-reproducible path for them.
 
 ## ✅ Done (P3 batch)
 
@@ -183,24 +188,33 @@ Started from a Mac where Ghostty had to be installed by hand and the audit log c
 - **CI runs the non-minimal macOS path** (`macos-extras`): brew casks, `Ghostty.app` as a hard check,
   full `ghostty +validate-config`.
 
-## Open gaps (found in the 2026-11 audit)
+## ✅ Done (gap pass, 2026-12)
 
-- **Invariants nothing enforces.** CI does not check the starship glyph count, the palette/font parity
-  of the Ghostty/Alacritty/kitty/Windows Terminal presets, atuin's `enter_accept`/`auto_sync`/
-  `update_check`, or Ghostty's `ssh-terminfo`. JSON, YAML and `kitty.conf` have no parse check.
-- **CI coverage.** No scheduled run (upstream drift is only caught on the next push); Neovim is never
-  installed in CI; no arm64 Linux or Debian leg; openSUSE only in the smoke job; WSL untested.
-- **Repo hygiene.** No LICENSE; no tags or releases; no Dependabot for the SHA-pinned action and the
-  pinned markdownlint.
+Closed every item of the 2026-11 audit's *Open gaps*; the new CI legs found three real bugs on the way.
+
+- **Invariants are enforced** — `scripts/ci-invariants-check.py` (lint job): Catppuccin hexes, font family
+  and size identical across Ghostty/Alacritty/kitty/Windows Terminal; Ghostty `ssh-terminfo`; atuin
+  `enter_accept`/`auto_sync`/`update_check` false; starship glyphs and safety segments; `compinit -i`, the
+  `-O` guard, atuin-after-fzf; `$CFG` in link lines; every JSON/YAML file parses; `kitty.conf` shape.
+- **CI coverage** — weekly scheduled run; a `nvim` job (release fallback + pinned plugins); Debian in smoke
+  and extras, openSUSE in extras, an arm64 Ubuntu extras leg; a simulated-WSL job (fake `/proc/version`
+  and interop stubs) that asserts the fragment, the skipped font/terminals and the WSL helpers.
+- **Bugs it surfaced** — neovim stopped publishing `.sha256sum` files, so the Linux fallback refused every
+  install (now verified against GitHub's asset digest); lazy.nvim's startup install ignored
+  `lazy-lock.json` and rewrote it, so new machines got unpinned plugins (install.sh now installs them
+  pinned); Debian/Ubuntu's tree-sitter 0.20.x counted as installed though nvim-treesitter needs
+  >= 0.26.1. Shellcheck is pinned to v0.12.0, whose SC2337 found five `cmd | grep -q` pipefail races.
+- **Hardening found on the way** — starship and zoxide install from SHA256-verified releases instead
+  of `curl | sh` (kept only for a CPU with no release build); openSUSE's minimal image lacked `find`
+  and `awk`, so release helpers (superfile) failed there — install.sh now installs whichever base tool
+  is missing; Fedora dropped `tealdeer`, so its `tldr` package is the fallback.
+- **Repo hygiene** — MIT LICENSE; the first tag and release (`0.1.1`); Dependabot for the SHA-pinned
+  actions, with markdownlint moved to its SHA-pinned action so it is covered too.
+- Not reachable from CI: a real WSL kernel and Windows Terminal itself (the simulation stops at the
+  interop boundary).
 
 ## Future ideas
 
-- Full byte-reproducible plugin lockfile (see *P1 — last mile*).
-- Pin release-binary versions (fabric/lazygit/neovim/carapace/atuin/sesh/superfile/tree-sitter
-  fetch `latest`) for reproducibility, mirroring `ZINIT_PIN`.
-- Pin the tmux plugins (tpm/resurrect/continuum are cloned from `main`) and the zinit plugins
-  (`ver"<sha>"` ice) the same way; replace the zoxide `curl | sh` fallback with its release
-  tarball + checksum like the other helpers.
 - **All video-idea P1/P2 items are done** (see [`IDEAS-FROM-VIDEOS.md`](IDEAS-FROM-VIDEOS.md)):
   fabric · pass · tmux-sessionizer · fzf previews · Alacritty · SSH port-forward
   helpers · **NAS sync** (`nas-sync` rsyncs `~/backup` + the `pass` store to a

@@ -1,6 +1,6 @@
 #!/bin/sh
 # ============================================================
-#  bootstrap.sh — get console onto a bare box that has no git yet
+#  bootstrap.sh — get Console onto a bare box that has no git yet
 #
 #  install.sh installs git for you, but you need git to clone the repo that
 #  holds install.sh. This closes that gap: it installs git (plus curl and bash,
@@ -121,7 +121,7 @@ if dry; then
   exit 0
 fi
 
-[ -f "$DEST/install.sh" ] || die "no install.sh in $DEST — is that really the console repo?"
+[ -f "$DEST/install.sh" ] || die "no install.sh in $DEST — is that really the Console repo?"
 
 if [ "$NO_INSTALL" -eq 1 ]; then
   ok "Cloned to $DEST"

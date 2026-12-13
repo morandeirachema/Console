@@ -24,6 +24,8 @@ zsh  -n zsh/.zshrc
 zsh  -n zsh/aliases.zsh
 bash -n install.sh
 python3 -c "import tomllib; tomllib.load(open('starship/starship.toml','rb'))"   # TOML parses
+python3 -I scripts/ci-invariants-check.py   # terminal palette/font parity, atuin, glyphs, security posture, JSON/YAML
+bash scripts/ci-checksum-check.sh           # every release helper refuses a bad SHA256 (offline)
 ```
 
 Do **not** run bare `starship config` to validate the prompt — it opens `$EDITOR` and hangs a
@@ -99,15 +101,27 @@ tools themselves already did) — never write a literal `$HOME/.config` in a new
 zsh in a throw-away HOME (symlinks to the real `.config`/`.local`, a curated `.zsh_history`, isolated atuin
 and zoxide DBs so nothing private leaks), `capture-pane -e` → a small ANSI-to-HTML script → headless Chrome.
 Regenerate them the same way rather than pasting terminal screenshots with personal data.
-Tools that are often absent from distro repos (lazygit, neovim, atuin, sesh, superfile, carapace, fabric) have
+Tools that are often absent from distro repos (lazygit, neovim, atuin, sesh, superfile, carapace, fabric, starship,
+zoxide, tree-sitter, fzf) have
 `install_*_release` helpers that fetch the right arch tarball from GitHub into `~/.local/bin` and verify its
-SHA256 against the release's checksum file — follow that pattern for similar tools.
+SHA256 against the release's checksum file, or — when a project publishes none (tree-sitter, neovim) — against
+GitHub's per-asset digest via `gh_asset_digest`; download by the tag from the same API response. Follow that
+pattern for similar tools, and add the helper to `scripts/ci-checksum-check.sh`.
+
+**`pins.lock` pins everything fetched from GitHub** (release tags for the `install_*_release` tools and the Nerd
+Font; commits for zinit, the zsh plugins and the tmux plugins). install.sh reads it through `pin_of`/`release_api`,
+`.zshrc` through the `_cp` map (a `${_cp[repo]:+ver…}` ice per plugin), `vendor-plugins.sh` directly. A new
+fetched tool or plugin needs a `pins.lock` line — `scripts/ci-invariants-check.py` fails otherwise. Refresh with
+`scripts/update-pins.sh`; `CONSOLE_PINS=latest` opts out (CI's weekly run uses it to test upstream).
 
 **Neovim / LazyVim is vendored, not cloned per machine.** `nvim/` holds the LazyVim *starter* (init.lua +
 `lua/config/*` + `lua/plugins/*`); `install.sh` symlinks the whole dir to `~/.config/nvim`. The LazyVim
-framework itself and all plugins are pulled from the internet by lazy.nvim on the first `nvim` launch — so
-`nvim/` stays tiny. When it runs, lazy.nvim writes `lazy-lock.json` into `~/.config/nvim` (= into this repo,
-via the symlink); commit it to pin identical plugin versions across machines. Editor extras go in
+framework itself and all plugins are pulled from the internet by lazy.nvim — so `nvim/` stays tiny. lazy.nvim
+reads and writes `lazy-lock.json` in `~/.config/nvim` (= in this repo, via the symlink); commit it to pin identical
+plugin versions across machines. **Its startup auto-install ignores the lock** (plugins land at their branch tips
+and the lock is rewritten), so install.sh does the first install itself: headless bootstrap, put the committed
+lock back, `Lazy! restore`. Keep that sequence; the `nvim` CI job (`scripts/ci-nvim-check.sh`) asserts every
+plugin ends at its locked commit with the lock unchanged. Editor extras go in
 `nvim/lua/plugins/`. The whole nvim step is gated behind `--no-nvim` (and skipped by `--minimal`) so a
 machine with its own nvim config isn't clobbered. `lazygit/config.yml` is symlinked as a single file (not the
 whole dir) so lazygit's runtime `state.yml` stays local and out of the repo.

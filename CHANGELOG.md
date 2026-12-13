@@ -1,10 +1,75 @@
 # Changelog
 
-All notable changes to **console**. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-there are no version numbers because the repo is applied by `git pull`, so entries are grouped by the day
-they landed on `main`. Newest first.
+All notable changes to **Console**. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
+that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
-## 2026-11-21
+## Unreleased
+
+### Added
+
+- **MIT license** (`LICENSE`), with a README badge.
+- install.sh installs the LazyVim plugins itself, **at the commits pinned in `nvim/lazy-lock.json`**
+  (once, on a machine that has none yet; skipped by `--offline`).
+- CI: `scripts/ci-invariants-check.py` enforces what the docs promise: identical Catppuccin hexes, font
+  and size across Ghostty/Alacritty/kitty/Windows Terminal; Ghostty's `ssh-terminfo`; atuin's
+  `enter_accept`/`auto_sync`/`update_check` off; the starship glyphs and safety segments; `compinit -i`,
+  the `~/.zshrc.local` ownership guard and atuin-after-fzf; `$CFG` in link lines; every JSON/YAML parses.
+- CI: a `nvim` job (Neovim + tree-sitter release fallbacks, every plugin at its locked commit, LazyVim
+  loads), a simulated-WSL job (fake `/proc/version` + Windows interop stubs: the Windows Terminal
+  fragment is installed, the Linux font and terminal presets are skipped, `winhome`/`pbcopy` exist),
+  Debian in smoke and extras, openSUSE and an **arm64** Ubuntu leg in extras, and a weekly scheduled run.
+- **`pins.lock`: everything fetched from GitHub is pinned** — the release tag of each downloaded tool
+  (lazygit, atuin, sesh, superfile, fzf, carapace, fabric, neovim, tree-sitter, starship, zoxide) and of
+  the Nerd Font, and the exact commit of zinit, every zsh plugin (zinit `ver` ice) and the tmux plugins.
+  `scripts/update-pins.sh` refreshes it (`--check` reports drift); `vendor-plugins.sh` bundles the pinned
+  commits and takes its plugin list from it; `CONSOLE_PINS=latest` opts out. Pushes test the pins, the
+  weekly CI run tests upstream `latest`, and the invariants check fails if a fetch is not pinned.
+- starship and zoxide install from a **SHA256-verified GitHub release** when the distro has no package
+  (Ubuntu has no starship), instead of their `curl | sh` installers, which remain only for a CPU with no
+  release build.
+- Dependabot keeps the SHA-pinned actions current; markdownlint now runs through its SHA-pinned action
+  so it is covered too.
+
+### Changed
+
+- The project is called **Console** (capitalised) in the docs, the doctor header, install/uninstall
+  messages and the Windows Terminal fragment ("Console (WSL)" profile, "Catppuccin Mocha (Console)"
+  scheme). The GitHub repo was renamed to `Console`; GitHub resolves names case-insensitively, so
+  existing clones, `bootstrap.sh` URLs and the badge keep working. Paths are unchanged
+  (`~/code/console`, `~/.local/state/console`, `.pre-console.*` backups, the fragment folder).
+  On WSL, re-running install.sh replaces the fragment; if Windows Terminal still lists the old
+  lowercase "console (WSL)" profile afterwards, delete it in its Settings.
+
+### Fixed
+
+- **Neovim's Linux release fallback refused every install** ("could not fetch neovim checksums"):
+  neovim no longer publishes `<asset>.sha256sum` files. The tarball is now verified against GitHub's
+  per-asset SHA256 digest and downloaded by the tag from the same API response. Distros whose own
+  nvim is older than 0.11.2 (Ubuntu 24.04, Debian) got no editor.
+- **A new machine got unpinned plugins and a dirty checkout:** lazy.nvim's startup auto-install checks
+  plugins out at their branch tips and rewrites `lazy-lock.json` (in the repo, through the symlink).
+  install.sh now does the first install and restores the pins (see Added).
+- **tree-sitter CLI too old for nvim-treesitter:** any `tree-sitter` counted as installed, so Debian/
+  Ubuntu kept their 0.20.x package, which cannot build parsers (nvim-treesitter's `main` needs >= 0.26.1).
+  An older CLI is now replaced by the verified release in `~/.local/bin`, and `--doctor` flags it.
+- **openSUSE: release-binary installs failed** (superfile, and any helper parsing a checksum): the minimal
+  image has no `find` and no `awk`. install.sh now installs whichever of tar/gzip/find/awk is missing —
+  only those, since openSUSE's `busybox-gawk` conflicts with `gawk` and aborted the whole transaction.
+- **Fedora: no `tldr`** — Fedora dropped the `tealdeer` package; its `tldr` package (the official
+  client, same command) is now the fallback.
+- `--dry-run` no longer announces a Nerd Font install when the font is already there, and `--doctor`
+  finds the brew-installed font on macOS without `fc-list` (it used to say it could not verify it).
+- Five `cmd | grep -q` checks (the git-delta include in install/uninstall, two CI assertions) could
+  fail spuriously under `pipefail` when grep exits early (SC2337); they read from process substitution
+  now. CI runs shellcheck v0.12.0 (pinned image) instead of Ubuntu's older package, which missed it.
+- The offline checksum test now requires each release helper's own "checksum mismatch" refusal; before,
+  a helper failing earlier for any reason (a missing function, a bad URL) also counted as a pass.
+- `./uninstall.sh --dry-run` no longer prints "✓ removed git-delta include" after "would remove": an
+  `a && b || c && d` chain ran the success message in a dry run. Nothing was ever changed; only the
+  message was wrong.
+
+## 0.1.1 — 2026-11-21
 
 ### Added
 

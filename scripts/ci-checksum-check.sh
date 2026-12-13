@@ -7,10 +7,10 @@ cd "$(dirname "$0")/.." || exit 1
 HOME="$(mktemp -d)"; export HOME
 fail=0; BAD="$(printf '0%.0s' {1..64})"
 # pull only the helpers (and the two functions they call) out of install.sh
-eval "$(sed -n '/^sha256_of()/p; /^gh_curl() {/,/^}/p; /^install_[a-z_]*_release() {/,/^}/p' install.sh)"
+eval "$(sed -n '/^sha256_of()/p; /^gh_curl() {/,/^}/p; /^pin_of() {/,/^}/p; /^release_api() {/,/^}/p; /^gh_asset_digest() {/,/^}/p; /^install_[a-z_]*_release() {/,/^}/p' install.sh)"
 dry()  { return 1; }
 info() { :; }
-warn() { :; }
+warn() { LASTWARN="$*"; }   # the refusal must be the checksum one, not an earlier failure
 have() { command -v "$1" >/dev/null 2>&1; }
 uname() { case "${1:-}" in -m) echo x86_64;; -s) echo Linux;; *) command uname "$@";; esac; }
 # a fake GitHub: version lookups succeed, every checksum file lists a wrong hash, downloads are junk
@@ -19,7 +19,7 @@ curl() {
   while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; -H) shift;; -*) ;; *) url="$1";; esac; shift; done
   {
     case "$url" in
-      *api.github.com*) printf '{"tag_name": "v9.9.9", "assets": [{"name": "tree-sitter-linux-x64.gz", "digest": "sha256:%s"}]}' "$BAD";;
+      *api.github.com*) printf '{"tag_name": "v9.9.9", "assets": [{"name": "tree-sitter-linux-x64.gz", "digest": "sha256:%s"}, {"name": "nvim-linux-x86_64.tar.gz", "digest": "sha256:%s"}, {"name": "starship-x86_64-unknown-linux-musl.tar.gz", "digest": "sha256:%s"}, {"name": "zoxide-9.9.9-x86_64-unknown-linux-musl.tar.gz", "digest": "sha256:%s"}]}' "$BAD" "$BAD" "$BAD" "$BAD";;
       *checksums*|*SHA-256.txt|*.sha256|*.sha256sum)
         for a in lazygit_9.9.9_linux_x86_64.tar.gz sesh_Linux_x86_64.tar.gz superfile-linux-v9.9.9-amd64.tar.gz \
                  carapace-bin_9.9.9_linux_amd64.tar.gz fabric_Linux_x86_64.tar.gz nvim-linux-x86_64.tar.gz fzf-9.9.9-linux_amd64.tar.gz \
@@ -28,11 +28,12 @@ curl() {
     esac
   } | if [ -n "$out" ]; then cat >"$out"; else cat; fi
 }
-for t in lazygit atuin sesh superfile carapace fabric neovim tree_sitter fzf; do
+for t in lazygit atuin sesh superfile carapace fabric neovim tree_sitter fzf starship zoxide; do
   if ! declare -F "install_${t}_release" >/dev/null; then echo "  ✗ install_${t}_release missing"; fail=1; continue; fi
-  "install_${t}_release" >/dev/null 2>&1; rc=$?
-  if [ "$rc" -eq 1 ] && [ -z "$(ls -A "$HOME/.local/bin" 2>/dev/null)" ]; then echo "  ✓ $t refused the bad checksum"
-  else echo "  ✗ $t: rc=$rc, installed: $(ls -A "$HOME/.local/bin" 2>/dev/null | tr '\n' ' ')"; fail=1; fi
+  LASTWARN=""; "install_${t}_release" >/dev/null 2>&1; rc=$?
+  if [ "$rc" -eq 1 ] && [ -z "$(ls -A "$HOME/.local/bin" 2>/dev/null)" ] && [[ "$LASTWARN" == *mismatch* ]]; then
+    echo "  ✓ $t refused the bad checksum"
+  else echo "  ✗ $t: rc=$rc, last warning: '${LASTWARN:-none}', installed: $(ls -A "$HOME/.local/bin" 2>/dev/null | tr '\n' ' ')"; fail=1; fi
   rm -rf "$HOME/.local"
 done
 rm -rf "$HOME"

@@ -1,14 +1,15 @@
 <div align="center">
 
-# ⌨️ &nbsp;console
+# ⌨️ &nbsp;Console
 
 <h3>Turn a plain terminal into a fast, friendly, guided workspace — <strong>one clone, every machine.</strong></h3>
 
 [![CI](https://github.com/morandeirachema/console/actions/workflows/ci.yml/badge.svg)](https://github.com/morandeirachema/console/actions/workflows/ci.yml)
 ![shell](https://img.shields.io/badge/shell-zsh-1e88e5)
-![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-4c566a)
+![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20WSL-4c566a)
 ![prompt](https://img.shields.io/badge/prompt-starship-DD0B78)
 ![theme](https://img.shields.io/badge/theme-Catppuccin%20Mocha-cba6f7)
+[![license](https://img.shields.io/badge/license-MIT-a6e3a1)](LICENSE)
 
 ```console
  󰕈   ~/code/console    main   !2 ?1                        2.4s   14:32:07
@@ -33,7 +34,7 @@
 ## 👋 What is this?
 
 A terminal, out of the box, is a black rectangle where you type commands and hope
-you remember them. **`console` turns that rectangle into a workspace that helps you
+you remember them. **Console turns that rectangle into a workspace that helps you
 as you type** — it suggests the rest of your commands, colours mistakes red before
 you hit Enter, finds files and folders in a couple of keystrokes, shows you exactly
 where you are, and keeps your work alive when your connection drops.
@@ -64,12 +65,12 @@ your screen
 ```
 
 - **Terminal emulator** — the *window*. It just displays characters and sends your
-  keypresses inward. `console` ships one ([Ghostty](https://ghostty.org)), but
+  keypresses inward. Console ships one ([Ghostty](https://ghostty.org)), but
   any terminal works.
 - **Shell** — the *program that runs commands*. The default on most systems is
-  `bash`; `console` uses **[zsh](https://www.zsh.org)**, which is compatible but far
+  `bash`; Console uses **[zsh](https://www.zsh.org)**, which is compatible but far
   more helpful (suggestions, colours, smarter completion).
-- **Prompt** — the little line before your cursor. `console` uses
+- **Prompt** — the little line before your cursor. Console uses
   **[starship](https://starship.rs)** to pack useful context into it (folder, git
   branch, how long the last command took…).
 - **Dotfiles** — the config files that shape all of the above. They start with a
@@ -118,8 +119,8 @@ changes nothing.</sub>
 That's it. The installer detects your package manager, installs any missing tools,
 **backs up anything it will replace** (see [Safety net](#-safety-net-preview-inspect-back-up-restore)),
 then links this repo into place. Your **first** `zsh` launch spends ~10 s installing
-plugins once; every launch after is instant. Your first `nvim` launch does the same
-for the editor.
+plugins once; every launch after is instant. The editor's plugins are installed by
+`install.sh` itself, at the versions pinned in `nvim/lazy-lock.json`.
 
 > [!TIP]
 > **Preview first:** `./install.sh --dry-run` prints everything it *would* do and
@@ -210,7 +211,7 @@ Read top to bottom the first time, or jump to what you need:
 
 ### 🐚 zsh: the shell that finishes your sentences
 
-`zsh` is the program that runs your commands. `console` layers a few plugins on top
+`zsh` is the program that runs your commands. Console layers a few plugins on top
 that make it feel like it's helping you:
 
 - **Autosuggestions** — as you type, the rest of a command you've run before appears
@@ -266,7 +267,7 @@ branches, `aws --profile <Tab>` your profiles.
 
 ### 🎨 The prompt: reading your surroundings
 
-The prompt is the line you type on. `console`'s ([starship](https://starship.rs))
+The prompt is the line you type on. Console's ([starship](https://starship.rs))
 prompt is a row of rounded "pills" — and **empty ones disappear**, so it's never
 noisy. Each pill answers a question:
 
@@ -295,7 +296,7 @@ your last command failed — a glance tells you if something went wrong.
 ### 🔍 Finding things fast
 
 Most terminal time is spent *locating* things — an old command, a file, a folder.
-`console` makes all three a couple of keystrokes. The magic word is **fuzzy**: you
+Console makes all three a couple of keystrokes. The magic word is **fuzzy**: you
 don't type the exact name, just a few letters *in order*, and it narrows as you go.
 
 - **`Ctrl-R` — "what was that command?"** Press it, type a fragment (`docker`, `ssh
@@ -390,7 +391,7 @@ go, then press the command key. Here the prefix is **`Ctrl-b`** (the default). S
 `ssh` does more than give you a remote shell — it can **tunnel network traffic**
 through the same encrypted connection, letting you reach a service that's otherwise
 unreachable (a database bound to a server's localhost, a UI behind a firewall, a port
-inside a container). `console` ships three one-word helpers so you never hand-type the
+inside a container). Console ships three one-word helpers so you never hand-type the
 flags:
 
 ```text
@@ -429,7 +430,7 @@ Each runs in the **foreground** with a keep-alive and prints what it's doing; pr
 
 **In one line:** [git](https://git-scm.com) records snapshots of your project so you
 can review changes, undo mistakes, and share work. It's essential — and famously
-fiddly on the command line. `console` softens all three sharp edges:
+fiddly on the command line. Console softens all three sharp edges:
 
 **1. Short aliases** for the commands you type constantly:
 
@@ -491,7 +492,7 @@ The five commands that get you through anything:
 > **Stuck and just want out?** Press `Esc`, then type `:q!` and Enter. That's the
 > famous "how do I exit Vim". Now you'll never be trapped.
 
-`console` ships **[LazyVim](https://www.lazyvim.org)** — Neovim pre-configured with
+Console ships **[LazyVim](https://www.lazyvim.org)** — Neovim pre-configured with
 autocompletion, a file explorer, fuzzy finding, git signs, and language support, so
 it's useful on day one. Its commands start with a **leader key** = **`Space`**. Tap
 `Space` and pause: a **which-key** menu pops up showing every option. You can explore
@@ -568,7 +569,7 @@ at *JetBrainsMono Nerd Font*.
 
 ### 🪟 Windows (WSL)
 
-`console` is a Linux/macOS shell, so on Windows it runs inside **WSL2** (Ubuntu by
+Console is a Linux/macOS shell, so on Windows it runs inside **WSL2** (Ubuntu by
 default). Inside WSL it is just Ubuntu: the same clone + `./install.sh`, and the
 installer notices WSL by itself:
 
@@ -588,7 +589,7 @@ What differs under WSL (all automatic):
   your terminal, and fonts are installed on Windows (the `winget` line above).
 - A **Windows Terminal fragment** is dropped into
   `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\console\`: it adds the
-  *Catppuccin Mocha (console)* colour scheme and a **"console (WSL)"** profile with the
+  *Catppuccin Mocha (Console)* colour scheme and a **"Console (WSL)"** profile with the
   Nerd Font, padding and cursor already set. Restart Windows Terminal and pick that
   profile (or set the scheme + font on your existing Ubuntu profile). Your own
   `settings.json` is never edited.
@@ -715,7 +716,7 @@ Tool-specific aliases only exist when the tool is installed.
 
 ## 🧯 Safety net (preview, inspect, back up, restore)
 
-`console` assumes you'll want to undo things, and makes that easy.
+Console assumes you'll want to undo things, and makes that easy.
 
 | Want to… | Do |
 | -------- | -- |
@@ -736,7 +737,7 @@ replace — plus `~/.gitconfig` and `~/.zshenv` — into **one dated folder**:
 
 (`--dry-run` and `--doctor` never back up, because they change nothing.)
 
-**Restoring — one file:** remove the console symlink first (so you don't write
+**Restoring — one file:** remove the Console symlink first (so you don't write
 *through* it), then copy your original back.
 
 ```bash
@@ -803,8 +804,9 @@ cd ~/code/console && git pull && exec zsh   # add ./install.sh if a new tool was
 
 | Update | Command |
 | ------ | ------- |
-| zsh plugins | `zinit self-update && zinit update --all` |
-| tmux plugins | inside tmux: `prefix U` |
+| pinned versions (zinit, zsh/tmux plugins, release-binary tools) | `scripts/update-pins.sh`, let CI pass, commit `pins.lock`; then on each machine `git pull && zinit update --all` |
+| zsh plugins | `zinit update --all` (moves each plugin to its `pins.lock` commit) |
+| tmux plugins | inside tmux: `prefix U` (follows the branch tips, leaving the pins) |
 | LazyVim plugins | open `nvim` → `:Lazy update` (then commit `nvim/lazy-lock.json`) |
 | CLI tools | your package manager (`apt upgrade`, `brew upgrade`, …) |
 | tldr pages | `tldr --update` |
@@ -828,7 +830,7 @@ Built to run on servers and privileged boxes — full details in
 | **Secrets in the repo** | machine config lives in git-ignored `~/.zshrc.local` |
 | **Completion injection** | `compinit -i` keeps the security check, skips insecure dirs (never `-C`) |
 | **Supply chain** | packages first; `curl \| sh` only a labelled fallback; every release download (lazygit, neovim, carapace, fabric, atuin, sesh, superfile, tree-sitter, the Nerd Font) **SHA256-verified** |
-| **Reproducibility** | `nvim/lazy-lock.json`, `ZINIT_PIN`, `--offline`, `scripts/vendor-plugins.sh` |
+| **Reproducibility** | [`pins.lock`](pins.lock) (every release tag + plugin commit fetched from GitHub), `nvim/lazy-lock.json`, `--offline`, `scripts/vendor-plugins.sh` |
 | **Auditability** | every run logs to `~/.local/state/console/install-<ts>.log` |
 | **Reversibility** | one dated pre-change backup + `./uninstall.sh` |
 | **External key agents** | point `SSH_AUTH_SOCK` at 1Password / Vault from `~/.zshrc.local` |
@@ -865,16 +867,19 @@ Built to run on servers and privileged boxes — full details in
 ├── kitty/kitty.conf        # terminal preset         ->  ~/.config/kitty/kitty.conf
 ├── windows-terminal/console.json  # WSL: Windows Terminal scheme + profile fragment
 ├── git/delta.gitconfig     # git-delta, included into ~/.gitconfig
+├── pins.lock               # exact versions of everything fetched from GitHub
 ├── scripts/
 │   ├── sesh-picker.sh      # prefix f (sesh, falls back to the sessionizer) -> ~/.local/bin/sesh-picker
 │   ├── tmux-sessionizer.sh # fzf project switcher    ->  ~/.local/bin/tmux-sessionizer
 │   ├── nas-sync.sh         # rsync backups to a NAS  ->  ~/.local/bin/nas-sync
-│   ├── vendor-plugins.sh   # pre-seed plugins for offline hosts
-│   └── ci-*.sh             # CI: assert installs + uninstall reversibility
+│   ├── vendor-plugins.sh   # pre-seed plugins (at their pins) for offline hosts
+│   ├── update-pins.sh      # refresh pins.lock (--check: report upstream drift)
+│   └── ci-*.sh · ci-*.py   # CI: installs, nvim pins, simulated WSL, uninstall, repo invariants
 ├── docs/screenshots/       # real captures used by MANUAL.md
-├── .github/workflows/ci.yml    # shellcheck + multi-distro install/uninstall smoke tests
+├── .github/workflows/ci.yml    # lint + invariants, multi-distro (x86-64 + arm64) installs, nvim, WSL; weekly
+├── .github/dependabot.yml  # keeps the SHA-pinned actions current
 ├── .markdownlint-cli2.yaml # docs lint config (CI + editor)
-├── MANUAL.md · CHANGELOG.md · SECURITY.md · ROADMAP.md · IDEAS-FROM-VIDEOS.md · CLAUDE.md
+├── MANUAL.md · CHANGELOG.md · SECURITY.md · ROADMAP.md · IDEAS-FROM-VIDEOS.md · CLAUDE.md · LICENSE (MIT)
 └── README.md
 ```
 
@@ -885,5 +890,6 @@ Built to run on servers and privileged boxes — full details in
 **Built to be cloned.** &nbsp;·&nbsp; New here? Re-read the
 **[mental model](#-never-used-a-terminal-like-this-2-minute-mental-model)**.
 &nbsp;·&nbsp; What's next? See [`ROADMAP.md`](ROADMAP.md).
+&nbsp;·&nbsp; [MIT licensed](LICENSE).
 
 </div>

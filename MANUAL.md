@@ -1,4 +1,4 @@
-# 📖 console — the manual
+# 📖 Console — the manual
 
 Everything the README only hints at, with pictures. The README is the tour; this is
 the reference you come back to. Every screenshot is a real capture of this exact
@@ -115,7 +115,7 @@ Packages are left installed (other things may use them). Your pre-install backup
 
 ## 2. The terminal (Ghostty)
 
-The terminal is the window; everything else runs inside it. `console` installs
+The terminal is the window; everything else runs inside it. Console installs
 [Ghostty](https://ghostty.org) on desktops and ships a preset for it, plus matching
 presets for Alacritty and kitty if you prefer those (linked, not installed).
 
@@ -150,7 +150,7 @@ Using another terminal? Set its font to **JetBrainsMono Nerd Font** and you are 
 
 ### 2.1 Windows (WSL)
 
-On Windows, `console` runs inside WSL2. The installer detects WSL (`/proc/version` mentions
+On Windows, Console runs inside WSL2. The installer detects WSL (`/proc/version` mentions
 Microsoft) and behaves like `--server` for the Windows-side pieces:
 
 1. Install WSL and the font on the Windows side, once:
@@ -165,7 +165,7 @@ Microsoft) and behaves like `--server` for the Windows-side pieces:
    writes a **Windows Terminal fragment** to
    `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\console\console.json`
    (source: `windows-terminal/console.json`). Fragments are additive: you get a
-   *Catppuccin Mocha (console)* scheme and a **console (WSL)** profile with the Nerd Font,
+   *Catppuccin Mocha (Console)* scheme and a **Console (WSL)** profile with the Nerd Font,
    padding and block cursor; your own `settings.json` is untouched. Restart Windows Terminal
    and choose the profile, or apply the scheme and font to your existing Ubuntu profile.
 4. WSL-only helpers in the shell: `open <path>` (Explorer), `pbcopy`/`pbpaste` (Windows
@@ -519,8 +519,8 @@ Diffs inside lazygit go through delta too (`lazygit/config.yml`), so they look t
 ## 9. Neovim (LazyVim)
 
 `vi`, `vim` and `v` all open Neovim, and it is `$EDITOR`, so git commit messages open here.
-The configuration is [LazyVim](https://www.lazyvim.org): plugins install themselves on first
-launch (about a minute), and `nvim/lazy-lock.json` pins their versions on every machine.
+The configuration is [LazyVim](https://www.lazyvim.org): `install.sh` installs its plugins (about a
+minute, once) at the versions pinned in `nvim/lazy-lock.json`, so every machine runs the same ones.
 
 ![Neovim with LazyVim, Catppuccin, a Lua/zsh file open](docs/screenshots/nvim.png)
 
@@ -627,8 +627,8 @@ What people put there:
 | NAS target | `export NAS_DEST=...` |
 | a plain ssh-agent when the platform has none | the commented block in the example |
 
-One exception: `ZINIT_PIN` must go in `~/.zshenv`, because `.zshrc.local` is sourced after zinit
-has already cloned itself.
+One exception: `ZINIT_PIN` (an override of zinit's `pins.lock` commit) and `CONSOLE_PINS=latest` (ignore
+the pins) must go in `~/.zshenv`, because `.zshrc.local` is sourced after zinit has already cloned itself.
 | host aliases | `alias vpn='sudo openvpn --config ~/work/vpn.conf'` |
 
 Editor settings go in `nvim/lua/config/*.lua`; terminal tweaks in `ghostty/config`;
@@ -645,9 +645,10 @@ cd ~/code/console && git pull && exec zsh      # the configs are symlinks: that 
 
 | What | Command |
 | ---- | ------- |
-| zsh plugins | `zinit self-update && zinit update --all` |
+| pinned versions (`pins.lock`) | `scripts/update-pins.sh`, let CI pass, commit; then `git pull && zinit update --all` |
+| zsh plugins | `zinit update --all` (to their `pins.lock` commits) |
 | LazyVim plugins | `nvim` → `:Lazy update`, then commit `nvim/lazy-lock.json` |
-| tmux plugins | inside tmux: `prefix U` |
+| tmux plugins | inside tmux: `prefix U` (branch tips, past the pins) |
 | CLI tools | `brew upgrade` / `apt upgrade` / `dnf upgrade` / `pacman -Syu` |
 | tldr pages | `tldr --update` |
 | check the result | `./install.sh --doctor` |
