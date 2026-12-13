@@ -1085,8 +1085,15 @@ if [ "$MINIMAL" -eq 0 ]; then
     elif dry; then run atuin import "$src"
     else
       info "Importing existing shell history into atuin (one time)…"
-      # imported lines bypass record-time filters — prune them with the same secrets/leading-space rules
-      { atuin import "$src" && atuin history prune; } >/dev/null 2>&1 || warn "atuin import failed — run: atuin import $src"
+      # imported lines bypass record-time filters — prune them with the same secrets/leading-space rules.
+      # prune refuses to run without $ATUIN_SESSION, which only an interactive shell with atuin loaded
+      # sets: give it one, or the prune never ran and a good import was reported as failed.
+      if atuin import "$src" >/dev/null 2>&1; then
+        ATUIN_SESSION="$(atuin uuid 2>/dev/null)" atuin history prune >/dev/null 2>&1 \
+          || warn "atuin: history imported, but pruning secret-looking lines failed — in a new shell run: atuin history prune"
+      else
+        warn "atuin import failed — run: atuin import $src"
+      fi
     fi
   fi
 fi

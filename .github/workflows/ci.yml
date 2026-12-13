@@ -218,6 +218,7 @@ jobs:
       - name: Extras + uninstall on macOS
         run: |
           echo PRE-INSTALL-MARKER > "$HOME/.zshrc"   # exercise the pre-change backup
+          printf ": 1700000000:0;echo console-ci-marker\n: 1700000001:0;export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n: 1700000002:0; echo off-the-record-ci\n" > "$HOME/.zsh_history"   # atuin import + prune
           ./install.sh --no-nvim --no-chsh -y
           echo "--- audit log (command output + exit codes) ---"
           cat "${XDG_STATE_HOME:-$HOME/.local/state}"/console/install-*.log
@@ -305,6 +306,7 @@ jobs:
           docker run --rm -e GITHUB_TOKEN -e CONSOLE_PINS -v "$PWD:/repo" -w /repo "${{ matrix.image }}" bash -ec '
             ${{ matrix.prep }}
             echo PRE-INSTALL-MARKER > "$HOME/.zshrc"   # exercise the pre-change backup
+            printf ": 1700000000:0;echo console-ci-marker\n: 1700000001:0;export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n: 1700000002:0; echo off-the-record-ci\n" > "$HOME/.zsh_history"   # atuin import + prune
             ./install.sh --no-nvim --no-font --no-chsh -y
             bash scripts/ci-extras-check.sh ${{ matrix.name }}
             bash scripts/ci-zsh-check.sh
