@@ -4,7 +4,10 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
-## Unreleased
+## 0.2.2 — 2026-12-14
+
+Nothing to re-run: installed machines pick this up with `git pull`. It changes what `install.sh` reports
+when a GitHub release lookup fails, and how CI runs.
 
 ### Fixed
 
