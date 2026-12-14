@@ -100,7 +100,8 @@ DEMO_PATH="$SH/.local/bin:$REAL_BIN:$PATH"
 demo_env() {
   local extra=()
   [ -n "${TMUX_TMPDIR:-}" ] && extra+=("TMUX_TMPDIR=$TMUX_TMPDIR")
-  env -i HOME="$SH" USER="${USER:-demo}" LOGNAME="${LOGNAME:-${USER:-demo}}" SHELL="${SHELL:-/bin/sh}" \
+  # PWD too: without it bash resolves /tmp to /private/tmp (macOS), and the links stop matching the repo path
+  env -i PWD="$PWD" HOME="$SH" USER="${USER:-demo}" LOGNAME="${LOGNAME:-${USER:-demo}}" SHELL="${SHELL:-/bin/sh}" \
       TMPDIR="${TMPDIR:-/tmp}" PATH="$DEMO_PATH" TERM=xterm-256color COLORTERM=truecolor \
       LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ${extra[@]+"${extra[@]}"} "$@"
 }
