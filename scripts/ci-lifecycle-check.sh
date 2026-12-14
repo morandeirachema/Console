@@ -48,9 +48,19 @@ if command -v tmux >/dev/null; then
   # openSUSE builds tmux with its socket dir under /run/tmux, which systemd-tmpfiles creates on a real
   # box but nothing creates in a container — point it at /tmp for this probe
   export TMUX_TMPDIR="${TMUX_TMPDIR:-/tmp}"
-  tmux -L ci -f "$HOME/.config/tmux/tmux.conf" new-session -d -s ci 'sleep 2' 2>/dev/null
+  tmux -L ci -f "$HOME/.config/tmux/tmux.conf" new-session -d -s ci 'sleep 30' 2>/dev/null
   if grep -q sesh-picker < <(tmux -L ci list-keys 2>/dev/null); then ok "tmux.conf loads; prefix+f → sesh-picker"
   else bad "tmux.conf: prefix+f not bound to sesh-picker"; fi
+  # tpm must find the plugins install.sh cloned: resurrect binds its save/restore keys when it loads
+  # (tpm runs in the background after the config is read, so poll briefly)
+  if [ -d "$HOME/.tmux/plugins/tpm" ] && [ -d "$HOME/.tmux/plugins/tmux-resurrect" ]; then
+    loaded=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      grep -q resurrect < <(tmux -L ci list-keys 2>/dev/null) && { loaded=1; break; }; sleep 1
+    done
+    [ "$loaded" -eq 1 ] && ok "tpm loads tmux-resurrect (session persistence is live)" \
+      || bad "tpm did not load tmux-resurrect — TMUX_PLUGIN_MANAGER_PATH: $(tmux -L ci show-environment -g TMUX_PLUGIN_MANAGER_PATH 2>&1)"
+  else echo "  · tmux plugins not cloned (network?) — load check skipped"; fi
   tmux -L ci kill-server 2>/dev/null
 else bad "tmux missing"; fi
 # sesh-picker without a TTY must exit cleanly (0 = no selection, 1 = fzf-absent guard)

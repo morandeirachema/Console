@@ -1071,9 +1071,14 @@ if [ "$XDG" -eq 1 ]; then
     info "[dry-run] mkdir $ZDOTDIR_PATH; ensure 'export ZDOTDIR' in ~/.zshenv"
   else
     mkdir -p "$ZDOTDIR_PATH"
-    # ~/.zshenv points zsh at the XDG location; append only if not already set.
-    grep -qs 'ZDOTDIR=' "$HOME/.zshenv" 2>/dev/null \
-      || printf '\nexport ZDOTDIR="%s"\n' "$ZDOTDIR_PATH" >> "$HOME/.zshenv"
+    # ~/.zshenv points zsh at the XDG location; append only if OUR line is not there yet. (Matching
+    # any "ZDOTDIR=" skipped it for a comment or another value, and zsh then never read the .zshrc
+    # linked below.) A different live ZDOTDIR is overridden by ours, which comes later — say so.
+    if ! grep -qsF "export ZDOTDIR=\"$ZDOTDIR_PATH\"" "$HOME/.zshenv"; then
+      grep -qsE '^[[:space:]]*(export[[:space:]]+)?ZDOTDIR=' "$HOME/.zshenv" \
+        && warn "~/.zshenv already sets ZDOTDIR — the line added for --xdg comes later and wins (uninstall.sh removes only ours)"
+      printf '\nexport ZDOTDIR="%s"\n' "$ZDOTDIR_PATH" >> "$HOME/.zshenv"
+    fi
   fi
   link "$REPO_DIR/zsh/.zshrc"            "$ZDOTDIR_PATH/.zshrc"
 else

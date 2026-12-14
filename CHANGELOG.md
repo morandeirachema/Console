@@ -4,6 +4,22 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
+## Unreleased
+
+Run `git pull`, then reload tmux (`prefix r`, or restart it) to get session persistence.
+
+### Fixed
+
+- **tmux session persistence never loaded.** tpm looks for plugins next to the config
+  (`~/.config/tmux/plugins/`), but install.sh clones them into `~/.tmux/plugins/`, so tpm ran and loaded
+  nothing: no `prefix Ctrl-s` / `Ctrl-r`, no 15-minute auto-save. `tmux.conf` now sets
+  `TMUX_PLUGIN_MANAGER_PATH`, and CI asserts that tmux-resurrect loads.
+- `scripts/update-pins.sh` aborted on the first failed lookup (rate limit, network) and left a temp file;
+  it now keeps that pin and carries on, as its message always said, and `--check` exits 0.
+- `--xdg` skipped its `ZDOTDIR` line when `~/.zshenv` contained the text `ZDOTDIR=` anywhere (a comment,
+  another value), so zsh never read the linked `.zshrc`. It now looks for its own line, and warns when it
+  overrides a different `ZDOTDIR`.
+
 ## 0.2.2 — 2026-12-14
 
 Nothing to re-run: installed machines pick this up with `git pull`. It changes what `install.sh` reports

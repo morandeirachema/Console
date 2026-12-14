@@ -20,12 +20,15 @@ tip_commit() { git ls-remote "https://github.com/$1.git" HEAD | awk '{print $1}'
 
 [ -f "$LOCK" ] || { echo "no $LOCK"; exit 1; }
 out="$(mktemp)"; drift=0
+trap 'rm -f "$out"' EXIT
 while IFS= read -r line; do
   case "$line" in ''|'#'*) printf '%s\n' "$line" >>"$out"; continue;; esac
   read -r kind repo ref _ <<<"$line"
   case "$kind" in
-    release) new="$(latest_tag "$repo")";;
-    zinit|zsh|tmux) new="$(tip_commit "$repo")";;
+    # `|| new=""`: a failed lookup (rate limit, network) must reach the "keeping" fallback below —
+    # under set -e + pipefail the bare assignment aborted the whole script on the first failure
+    release) new="$(latest_tag "$repo")" || new="";;
+    zinit|zsh|tmux) new="$(tip_commit "$repo")" || new="";;
     *) echo "unknown kind '$kind' in $LOCK" >&2; exit 1;;
   esac
   [ -n "$new" ] || { echo "  ! $repo: could not resolve — keeping $ref" >&2; new="$ref"; }
