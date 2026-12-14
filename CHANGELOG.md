@@ -4,6 +4,18 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
+## Unreleased
+
+### Fixed
+
+- **A release-binary fallback failed silently when the GitHub API refused the lookup.** The version
+  lookup saved GitHub's error reply (a rate limit, or a 404 for a bad pin) as if it were the release, found
+  no tag, and gave up with only "starship install failed". All 11 `install_*_release` helpers now print the
+  cause, and for a rate limit they say to set `GITHUB_TOKEN`; `scripts/ci-checksum-check.sh` asserts it.
+- **CI's Fedora smoke leg failed at random** (3 of 5 runs, including both release tags): Fedora has no
+  starship package, so that leg always takes the release fallback, and the smoke job made its API calls
+  unauthenticated from a shared runner IP. The smoke containers now get `GITHUB_TOKEN`, like the other jobs.
+
 ## 0.2.1 — 2026-12-14
 
 **Upgrading from an earlier version: run `git pull && ./install.sh` on every machine.** The re-run prunes

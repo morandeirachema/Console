@@ -25,7 +25,7 @@ zsh  -n zsh/aliases.zsh
 bash -n install.sh
 python3 -c "import tomllib; tomllib.load(open('starship/starship.toml','rb'))"   # TOML parses
 python3 -I scripts/ci-invariants-check.py   # terminal palette/font parity, atuin, glyphs, security posture, JSON/YAML
-bash scripts/ci-checksum-check.sh           # every release helper refuses a bad SHA256 (offline)
+bash scripts/ci-checksum-check.sh           # every release helper refuses a bad SHA256 and reports an API rate limit (offline)
 ```
 
 Do **not** run bare `starship config` to validate the prompt — it opens `$EDITOR` and hangs a

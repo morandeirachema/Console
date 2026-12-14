@@ -148,10 +148,20 @@ gh_asset_digest() {   # <release.json> <asset name>
   awk -v a="\"name\": \"$2\"" 'index($0, a) { f = 1 }
        f && /"digest":/ { sub(/.*"sha256:/, ""); sub(/".*/, ""); print; exit }' "$1"
 }
+# A release lookup that yields no tag must say why, not fail silently: curl without -f saves GitHub's
+# error JSON (a 403 rate limit, a 404 for a bad pin) as if it were the release. Unauthenticated calls
+# share 60/hour per IP (CI runners, NAT), so a rate limit is the usual cause; GITHUB_TOKEN lifts it.
+api_fail() {   # <saved API response> <owner/repo>
+  local m; m="$(sed -n 's/.*"message": *"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -1)"
+  case "$m" in
+    *"rate limit"*) warn "$2: GitHub API rate limit hit — set GITHUB_TOKEN (any token, no scopes) and re-run" ;;
+    *) warn "$2: no release from the GitHub API (${m:-empty response}) — $(release_api "$2")" ;;
+  esac
+}
 
 # --- release-binary fallbacks (used when a tool isn't in the repos) ---
 install_lazygit_release() {   # https://github.com/jesseduffield/lazygit
-  local arch tmp ver want got
+  local arch tmp ver want got rel
   dry && { info "[dry-run] download + install lazygit (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="linux_x86_64" ;;   # assets were renamed to lowercase in 2026 (checksums.txt always was)
@@ -159,9 +169,10 @@ install_lazygit_release() {   # https://github.com/jesseduffield/lazygit
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api jesseduffield/lazygit)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api jesseduffield/lazygit)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" jesseduffield/lazygit; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/lg.tgz" \
     "https://github.com/jesseduffield/lazygit/releases/download/v${ver}/lazygit_${ver}_${arch}.tar.gz" \
     || { rm -rf "$tmp"; return 1; }
@@ -184,7 +195,7 @@ install_lazygit_release() {   # https://github.com/jesseduffield/lazygit
 }
 
 install_atuin_release() {     # https://github.com/atuinsh/atuin/releases
-  local arch tmp ver want got asset
+  local arch tmp ver want got asset rel
   dry && { info "[dry-run] download + install atuin (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="x86_64" ;;
@@ -192,9 +203,10 @@ install_atuin_release() {     # https://github.com/atuinsh/atuin/releases
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api atuinsh/atuin)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api atuinsh/atuin)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" atuinsh/atuin; rm -rf "$tmp"; return 1; }
   asset="atuin-${arch}-unknown-linux-gnu.tar.gz"
   curl -sSfL -o "$tmp/atuin.tgz" \
     "https://github.com/atuinsh/atuin/releases/download/v${ver}/${asset}" \
@@ -219,7 +231,7 @@ install_atuin_release() {     # https://github.com/atuinsh/atuin/releases
 }
 
 install_sesh_release() {      # https://github.com/joshmedeski/sesh/releases
-  local arch tmp ver want got
+  local arch tmp ver want got rel
   dry && { info "[dry-run] download + install sesh (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="Linux_x86_64" ;;
@@ -227,9 +239,10 @@ install_sesh_release() {      # https://github.com/joshmedeski/sesh/releases
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api joshmedeski/sesh)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api joshmedeski/sesh)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" joshmedeski/sesh; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/sesh.tgz" \
     "https://github.com/joshmedeski/sesh/releases/download/v${ver}/sesh_${arch}.tar.gz" \
     || { rm -rf "$tmp"; return 1; }
@@ -251,7 +264,7 @@ install_sesh_release() {      # https://github.com/joshmedeski/sesh/releases
 }
 
 install_superfile_release() { # https://github.com/yorukot/superfile/releases
-  local arch tmp ver want got asset bin
+  local arch tmp ver want got asset bin rel
   dry && { info "[dry-run] download + install superfile (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="amd64" ;;
@@ -259,9 +272,10 @@ install_superfile_release() { # https://github.com/yorukot/superfile/releases
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api yorukot/superfile)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api yorukot/superfile)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" yorukot/superfile; rm -rf "$tmp"; return 1; }
   asset="superfile-linux-v${ver}-${arch}.tar.gz"
   curl -sSfL -o "$tmp/spf.tgz" \
     "https://github.com/yorukot/superfile/releases/download/v${ver}/${asset}" \
@@ -286,7 +300,7 @@ install_superfile_release() { # https://github.com/yorukot/superfile/releases
 }
 
 install_fzf_release() {       # https://github.com/junegunn/fzf/releases
-  local arch tmp ver want got asset
+  local arch tmp ver want got asset rel
   dry && { info "[dry-run] download + install fzf (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="linux_amd64" ;;
@@ -294,9 +308,10 @@ install_fzf_release() {       # https://github.com/junegunn/fzf/releases
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api junegunn/fzf)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api junegunn/fzf)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" junegunn/fzf; rm -rf "$tmp"; return 1; }
   asset="fzf-${ver}-${arch}.tar.gz"
   curl -sSfL -o "$tmp/fzf.tgz" \
     "https://github.com/junegunn/fzf/releases/download/v${ver}/${asset}" \
@@ -326,7 +341,7 @@ fzf_too_old() {
 }
 
 install_carapace_release() {  # https://github.com/carapace-sh/carapace-bin
-  local arch tmp ver want got
+  local arch tmp ver want got rel
   dry && { info "[dry-run] download + install carapace (GitHub release)"; return 0; }
   case "$(uname -m)" in
     x86_64)  arch="amd64" ;;
@@ -334,9 +349,10 @@ install_carapace_release() {  # https://github.com/carapace-sh/carapace-bin
     *) return 1 ;;
   esac
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api carapace-sh/carapace-bin)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api carapace-sh/carapace-bin)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" carapace-sh/carapace-bin; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/cb.tgz" \
     "https://github.com/carapace-sh/carapace-bin/releases/download/v${ver}/carapace-bin_${ver}_linux_${arch}.tar.gz" \
     || { rm -rf "$tmp"; return 1; }
@@ -358,7 +374,7 @@ install_carapace_release() {  # https://github.com/carapace-sh/carapace-bin
 }
 
 install_fabric_release() {    # https://github.com/danielmiessler/fabric
-  local os arch asset tmp ver want got
+  local os arch asset tmp ver want got rel
   case "$(uname -s)" in
     Linux)  os="Linux" ;;
     Darwin) os="Darwin" ;;
@@ -372,9 +388,10 @@ install_fabric_release() {    # https://github.com/danielmiessler/fabric
   dry && { info "[dry-run] download + install fabric (GitHub release)"; return 0; }
   asset="fabric_${os}_${arch}.tar.gz"
   tmp="$(mktemp -d)"
-  ver="$(gh_curl "$(release_api danielmiessler/fabric)" \
-         | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  rel="$tmp/release.json"
+  gh_curl -o "$rel" "$(release_api danielmiessler/fabric)" || { rm -rf "$tmp"; return 1; }
+  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$ver" ] || { api_fail "$rel" danielmiessler/fabric; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/fabric.tgz" \
     "https://github.com/danielmiessler/fabric/releases/download/v${ver}/${asset}" \
     || { rm -rf "$tmp"; return 1; }
@@ -409,7 +426,7 @@ install_neovim_release() {    # https://github.com/neovim/neovim/releases
   rel="$tmp/release.json"
   gh_curl -o "$rel" "$(release_api neovim/neovim)" || { rm -rf "$tmp"; return 1; }
   ver="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  [ -n "$ver" ] || { api_fail "$rel" neovim/neovim; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/nvim.tgz" "https://github.com/neovim/neovim/releases/download/${ver}/${asset}" \
     || { rm -rf "$tmp"; return 1; }
   # SHA256: GitHub's per-asset digest (neovim stopped publishing <asset>.sha256sum files, which is
@@ -454,7 +471,7 @@ install_tree_sitter_release() {  # https://github.com/tree-sitter/tree-sitter/re
   gh_curl -o "$rel" "$(release_api tree-sitter/tree-sitter)" \
     || { rm -rf "$tmp"; return 1; }
   ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  [ -n "$ver" ] || { api_fail "$rel" tree-sitter/tree-sitter; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/ts.gz" \
     "https://github.com/tree-sitter/tree-sitter/releases/download/v${ver}/${asset}" \
     || { rm -rf "$tmp"; return 1; }
@@ -489,7 +506,7 @@ install_starship_release() {  # https://github.com/starship/starship/releases
   tmp="$(mktemp -d)"; rel="$tmp/release.json"
   gh_curl -o "$rel" "$(release_api starship/starship)" || { rm -rf "$tmp"; return 1; }
   ver="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  [ -n "$ver" ] || { api_fail "$rel" starship/starship; rm -rf "$tmp"; return 1; }
   curl -sSfL -o "$tmp/st.tgz" "https://github.com/starship/starship/releases/download/${ver}/${asset}" \
     || { rm -rf "$tmp"; return 1; }
   want="$(gh_asset_digest "$rel" "$asset")"
@@ -519,7 +536,7 @@ install_zoxide_release() {    # https://github.com/ajeetdsouza/zoxide/releases
   tmp="$(mktemp -d)"; rel="$tmp/release.json"
   gh_curl -o "$rel" "$(release_api ajeetdsouza/zoxide)" || { rm -rf "$tmp"; return 1; }
   ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { rm -rf "$tmp"; return 1; }
+  [ -n "$ver" ] || { api_fail "$rel" ajeetdsouza/zoxide; rm -rf "$tmp"; return 1; }
   asset="zoxide-${ver}-${arch}-unknown-linux-musl.tar.gz"
   curl -sSfL -o "$tmp/zx.tgz" "https://github.com/ajeetdsouza/zoxide/releases/download/v${ver}/${asset}" \
     || { rm -rf "$tmp"; return 1; }
