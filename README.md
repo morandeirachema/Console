@@ -860,7 +860,7 @@ Built to run on servers and privileged boxes — full details in
 ├── lazygit/config.yml      # lazygit (uses delta)    ->  ~/.config/lazygit/config.yml
 ├── tmux/tmux.conf          # tmux config             ->  ~/.config/tmux/tmux.conf
 ├── ghostty/config          # terminal preset (default) -> ~/.config/ghostty/config
-├── atuin/config.toml       # Ctrl-R history          ->  ~/.config/atuin/config.toml
+├── atuin/config.toml       # Ctrl-R history          ->  ~/.config/atuin/config.toml + ~/.atuin/config.toml
 ├── sesh/sesh.toml          # prefix f project picker  ->  ~/.config/sesh/sesh.toml
 ├── superfile/config.toml   # spf file manager         ->  ~/.config/superfile/ (macOS: ~/Library/Application Support/superfile/)
 ├── alacritty/alacritty.toml # terminal preset        ->  ~/.config/alacritty/alacritty.toml

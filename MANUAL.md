@@ -68,7 +68,7 @@ sh bootstrap.sh         # accepts every install.sh flag, e.g. sh bootstrap.sh --
    | `ghostty/config` | `~/.config/ghostty/config` |
    | `alacritty/alacritty.toml` · `kitty/kitty.conf` | `~/.config/alacritty/` · `~/.config/kitty/` |
    | `sesh/sesh.toml` | `~/.config/sesh/sesh.toml` |
-   | `atuin/config.toml` | `~/.config/atuin/config.toml` |
+   | `atuin/config.toml` | `~/.config/atuin/config.toml` and `~/.atuin/config.toml` (atuin 18.28+ reads the second first) |
    | `superfile/config.toml` | `~/.config/superfile/config.toml` (macOS: `~/Library/Application Support/superfile/`) |
    | `lazygit/config.yml` | `~/.config/lazygit/config.yml` (file only, so lazygit's state stays local) |
    | `nvim/` | `~/.config/nvim` (whole directory) |
@@ -350,8 +350,9 @@ To sync between machines, `atuin register`/`atuin login` once and set `auto_sync
 
 From the shell: `h` opens the same search, `hstats` lists your most-used commands,
 `atuin history list --cmd-only | tail` prints the last few. Your pre-existing history was
-imported once by the installer (`atuin import zsh` repeats it). `↑`/`↓` are untouched: they
-still cycle matching history the plain way.
+imported once by the installer, which then pruned it with the same rules. To repeat that by hand,
+run both, from a shell with atuin loaded: `atuin import zsh && atuin history prune` (an import alone
+brings secret-looking lines back). `↑`/`↓` are untouched: they still cycle matching history the plain way.
 
 ### 5.5 superfile: a file manager in the terminal
 

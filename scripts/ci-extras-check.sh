@@ -84,6 +84,13 @@ fi
 
 # --- atuin: config symlinked (hard); binary via package or verified release (hard) ---
 [ -L "$HOME/.config/atuin/config.toml" ] && ok "atuin config symlinked" || bad "atuin config not symlinked"
+# atuin >= 18.28 reads ~/.atuin/config.toml first: the repo config must be what atuin actually uses
+[ -L "$HOME/.atuin/config.toml" ] && ok "atuin config symlinked at ~/.atuin" || bad "$HOME/.atuin/config.toml not symlinked"
+if command -v atuin >/dev/null; then
+  acfg="$(atuin info 2>/dev/null | sed -n 's/^client config: "*\([^"]*\)"*$/\1/p')"
+  [ "$(readlink -f "$acfg" 2>/dev/null)" = "$(pwd -P)/atuin/config.toml" ] \
+    && ok "atuin reads the repo config" || bad "atuin reads another config: ${acfg:-?}"
+fi
 command -v atuin >/dev/null && ok "atuin installed ($(atuin --version 2>/dev/null | head -1))" || bad "atuin binary missing"
 # The CI step seeds ~/.zsh_history (a marker, a fake AWS key, a leading-space line) before installing:
 # the one-time import must bring the marker in, and the prune must drop the other two.

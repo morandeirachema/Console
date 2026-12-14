@@ -4,6 +4,30 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
+## 0.2.1 — 2026-12-14
+
+**Upgrading from an earlier version: run `git pull && ./install.sh` on every machine.** The re-run prunes
+secret-looking lines that older installers imported into atuin, and puts atuin back on the repo config.
+
+### Fixed
+
+- **atuin 18.28+ ignored the repo config.** It reads `~/.atuin/config.toml` before `~/.config/atuin/`, and
+  writes a default there with `enter_accept = true` (Enter runs the picked command) if it runs before
+  install.sh. install.sh now links the config at both places (the default is backed up), and doctor,
+  uninstall and CI know the new path; CI asserts that the config atuin reports is the repo's.
+- **History imported by an installer before 0.2.0 was never pruned**, and re-runs skipped it for good:
+  install.sh now prunes an existing atuin history once (marker `~/.local/state/console/atuin-pruned`) and
+  after every import attempt, including a partial one; `--doctor` flags a history that hasn't been pruned.
+  The history DB is found in atuin's new `~/.atuin/data` too (install.sh looked only at the XDG path, so
+  it re-imported on every run), and "empty" now means no history rather than an empty file.
+- MANUAL §5.4 said `atuin import zsh` repeats the installer's import; it now adds `atuin history prune`.
+- `scripts/screenshots.sh` isolation: the demo runs in an empty environment plus a whitelist (your
+  `HISTFILE`, `ATUIN_*` or `_ZO_DATA_DIR` could point it at your own history); setup runs with
+  `--no-nvim --no-font` and with `sudo`/package managers replaced by stand-ins that refuse (no system-wide
+  install or brew upgrade); the nvim data dir is no longer borrowed; `/tmp/console-demo` is created with a
+  plain `mkdir` (no planted symlink); the before/after check covers links in `~/.config`, the nvim data dir
+  and the dotfiles, not just `~/.local/bin`.
+
 ## 0.2.0 — 2026-12-13
 
 ### Added

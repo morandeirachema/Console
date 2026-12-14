@@ -66,6 +66,13 @@ ok()   { printf '%s✓%s %s\n' "$(c '1;32')" "$(c 0)" "$*"; log "OK $*"; }
 WARNED=""   # every warning of this run — replayed as a recap at the end, because they scroll past
 warn() { printf '%s!%s %s\n' "$(c '1;33')" "$(c 0)" "$*"; log "!! $*"; WARNED="${WARNED}${*}"$'\n'; }
 have() { command -v "$1" >/dev/null 2>&1; }
+# atuin >= 18.28 keeps its config and data under ~/.atuin (ATUIN_HOME); older releases use the XDG dirs.
+# Its config there wins over ~/.config/atuin, so the repo config is linked at both places.
+ATUIN_DIR="${ATUIN_HOME:-$HOME/.atuin}"
+atuin_db() { local p; for p in "$ATUIN_DIR/data/history.db" "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/history.db"; do
+  [ -f "$p" ] && { echo "$p"; return 0; }; done; return 1; }
+# prune/list refuse to run without $ATUIN_SESSION, which only an interactive shell with atuin loaded sets
+atuin_s() { ATUIN_SESSION="$(atuin uuid 2>/dev/null)" atuin "$@"; }
 dry()  { [ "$DRY" -eq 1 ]; }                     # true in --dry-run
 # Run a command with its output copied into the audit log and its exit status recorded there.
 # The log used to hold step titles only, so a package step that "ran" but left nothing behind
@@ -579,6 +586,7 @@ snapshot() {
     "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/tmux.conf"
     "${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/config"
     "${XDG_CONFIG_HOME:-$HOME/.config}/atuin/config.toml"
+    "$ATUIN_DIR/config.toml"              # atuin >= 18.28 writes a default here (enter_accept = true)
     "${XDG_CONFIG_HOME:-$HOME/.config}/sesh/sesh.toml"
     "${XDG_CONFIG_HOME:-$HOME/.config}/superfile/config.toml"
     "$HOME/Library/Application Support/superfile/config.toml"
@@ -650,6 +658,11 @@ doctor() {
   # Debian/Ubuntu ship bat as `batcat` and fd as `fdfind`; count either as present.
   have bat && dg "bat" || { have batcat && dg "bat (batcat)" || dn "bat missing"; }
   have fd  && dg "fd"  || { have fdfind && dg "fd (fdfind)"  || dn "fd missing"; }
+  # installs before 0.2.0 imported shell history into atuin without pruning secret-looking lines
+  if [ "$MINIMAL" -eq 0 ] && have atuin && atuin_db >/dev/null; then
+    if [ -f "$LOGDIR/atuin-pruned" ]; then dg "atuin history pruned of secret-looking lines"
+    else dn "atuin history not pruned of secret-looking lines yet — re-run ./install.sh"; fi
+  fi
 
   dh "Editor & terminal"
   if have nvim; then
@@ -680,6 +693,7 @@ doctor() {
   dlink_opt "$MINIMAL" "--minimal" "$HOME/.local/bin/nas-sync"         "scripts/nas-sync.sh"
   dlink_opt $(( MINIMAL | NO_GHOSTTY ))   "--no-ghostty / --server"   "$cfg/ghostty/config"           "ghostty/config"
   dlink_opt "$MINIMAL" "--minimal" "$cfg/atuin/config.toml"            "atuin/config.toml"
+  dlink_opt "$MINIMAL" "--minimal" "$ATUIN_DIR/config.toml"            "atuin/config.toml"
   dlink_opt "$MINIMAL" "--minimal" "$cfg/sesh/sesh.toml"               "sesh/sesh.toml"
   dlink_opt "$MINIMAL" "--minimal" "$(spf_cfg_dir)/config.toml"        "superfile/config.toml"
   dlink_opt "$MINIMAL" "--minimal" "$HOME/.local/bin/sesh-picker"      "scripts/sesh-picker.sh"
@@ -1075,24 +1089,35 @@ link "$REPO_DIR/starship/starship.toml"  "$CFG/starship.toml"
 # atuin config + one-time import of the history you already have (skipped by --minimal)
 if [ "$MINIMAL" -eq 0 ]; then
   link "$REPO_DIR/atuin/config.toml" "$CFG/atuin/config.toml"
-  if have atuin && [ ! -s "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/history.db" ]; then
+  link "$REPO_DIR/atuin/config.toml" "$ATUIN_DIR/config.toml"
+  # imported lines bypass atuin's record-time filters, so they get pruned with the same secrets/leading-space
+  # rules. Installs before 0.2.0 imported without pruning: prune an existing history once (the marker), and
+  # always right after an import attempt — a partial import leaves rows behind too.
+  apruned="$LOGDIR/atuin-pruned"; aprune=0
+  # import only into an empty history (a dry run doesn't open the DB: it only checks that one exists)
+  if have atuin && { ! atuin_db >/dev/null || { ! dry && [ -z "$(atuin_s history list --cmd-only 2>/dev/null | head -n 1)" ]; }; }; then
     # a fresh box has no shell history at all — nothing to import is not a failed import
     src=""
     if [ -f "$HOME/.zsh_history" ]; then src=zsh
     elif [ -f "$HOME/.bash_history" ] || [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fish/fish_history" ]; then src=auto
     fi
     if [ -z "$src" ]; then :
-    elif dry; then run atuin import "$src"
+    elif dry; then run atuin import "$src"; run atuin history prune
     else
       info "Importing existing shell history into atuin (one time)…"
-      # imported lines bypass record-time filters — prune them with the same secrets/leading-space rules.
-      # prune refuses to run without $ATUIN_SESSION, which only an interactive shell with atuin loaded
-      # sets: give it one, or the prune never ran and a good import was reported as failed.
-      if atuin import "$src" >/dev/null 2>&1; then
-        ATUIN_SESSION="$(atuin uuid 2>/dev/null)" atuin history prune >/dev/null 2>&1 \
-          || warn "atuin: history imported, but pruning secret-looking lines failed — in a new shell run: atuin history prune"
+      atuin import "$src" >/dev/null 2>&1 \
+        || warn "atuin import failed — in a new shell run: atuin import $src && atuin history prune"
+      aprune=1
+    fi
+  fi
+  if have atuin && atuin_db >/dev/null && { [ "$aprune" -eq 1 ] || [ ! -f "$apruned" ]; }; then
+    if dry; then run atuin history prune
+    else
+      [ "$aprune" -eq 1 ] || info "Pruning secret-looking lines from atuin's history (one time)…"
+      if atuin_s history prune >/dev/null 2>&1; then
+        : > "$apruned" 2>/dev/null || true
       else
-        warn "atuin import failed — run: atuin import $src"
+        warn "atuin: pruning secret-looking history lines failed — in a new shell run: atuin history prune"
       fi
     fi
   fi

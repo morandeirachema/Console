@@ -24,6 +24,7 @@ for p in \
   "$HOME/.local/bin/nas-sync" \
   "$cfg/ghostty/config" \
   "$cfg/atuin/config.toml" \
+  "$HOME/.atuin/config.toml" \
   "$cfg/sesh/sesh.toml" \
   "$spf_cfg/config.toml" \
   "$HOME/.local/bin/sesh-picker" \

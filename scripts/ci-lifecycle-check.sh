@@ -12,8 +12,26 @@ fail=0
 ok()  { printf '  \xe2\x9c\x93 %s\n' "$1"; }
 bad() { printf '  \xe2\x9c\x97 %s\n' "$1"; fail=1; }
 
+# --- a machine first set up before 0.2.0: atuin holds imported history that was never pruned ---
+apruned="${XDG_STATE_HOME:-$HOME/.local/state}/console/atuin-pruned"
+legacy=0
+if command -v atuin >/dev/null && [[ " ${flags[*]} " != *" --minimal "* ]]; then
+  if [ -f "$HOME/.atuin/data/history.db" ] || [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/atuin/history.db" ]; then
+    [ -f "$apruned" ] && ok "atuin prune marker written by the first run" || bad "first run left no atuin prune marker"
+  fi
+  rm -f "$apruned"
+  hf="$(mktemp)"; printf ': 1700000100:0;export AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7LEGACY1\n' > "$hf"
+  HISTFILE="$hf" atuin import zsh >/dev/null 2>&1 && legacy=1 || bad "could not seed an unpruned atuin line"
+  rm -f "$hf"
+fi
+
 # --- second run: idempotent ---
 ./install.sh "${flags[@]}" >/dev/null 2>&1 || bad "second install run failed"
+if [ "$legacy" -eq 1 ]; then
+  if grep -qF AKIAIOSFODNN7LEGACY1 < <(ATUIN_SESSION="$(atuin uuid)" atuin search --cmd-only AKIAIOSFODNN7LEGACY1 2>/dev/null)
+  then bad "re-run left an old unpruned secret in atuin"; else ok "re-run pruned an old unpruned atuin history"; fi
+  [ -f "$apruned" ] && ok "atuin prune marker restored" || bad "re-run wrote no atuin prune marker"
+fi
 n="$(git config --global --get-all include.path 2>/dev/null | grep -c delta.gitconfig)"
 [ "$n" -eq 1 ] && ok "git-delta include present exactly once after two runs" || bad "git-delta include count is $n"
 # every run snapshots ~/.gitconfig and ~/.zshenv (the files it edits), so a second backup dir is

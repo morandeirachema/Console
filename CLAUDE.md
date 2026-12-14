@@ -86,7 +86,11 @@ breaks on servers.
 **atuin owns Ctrl-R.** `.zshrc` runs `atuin init zsh --disable-up-arrow` *after* the fzf block so its
 binding wins; fzf keeps Ctrl-T/Alt-C and is the Ctrl-R fallback when atuin is absent. Keep
 `enter_accept = false`, `update_check = false` and `auto_sync = false` in `atuin/config.toml` (nothing runs
-on Enter, no network at startup). **sesh** is reached only through `scripts/sesh-picker.sh` (symlinked to
+on Enter, no network at startup). atuin 18.28+ reads `~/.atuin/config.toml` (`ATUIN_HOME`) before
+`~/.config/atuin/` and writes a default there (`enter_accept = true`) if it runs before install.sh, so the config
+is linked at both places, and the history DB is looked up in both (`atuin_db`). Imported history is pruned once
+per machine (`~/.local/state/console/atuin-pruned`); call atuin's prune/list through `atuin_s` (they need
+`$ATUIN_SESSION`). **sesh** is reached only through `scripts/sesh-picker.sh` (symlinked to
 `~/.local/bin/sesh-picker`): tmux's `prefix f` and the `proj` function both call it, and it falls back to
 `tmux-sessionizer` when sesh is missing, so never bind sesh directly in `tmux.conf`. **superfile**'s config
 path differs per OS; use `spf_cfg_dir` in install.sh rather than hardcoding `~/.config/superfile`.
@@ -100,9 +104,10 @@ tools themselves already did) — never write a literal `$HOME/.config` in a new
 **Screenshots** in `docs/screenshots/` are real captures, made by `scripts/screenshots.sh` (+ `scripts/ansi2html.py`):
 a headless `tmux -L shots` pane running the repo's zsh in a throw-away HOME at `/tmp/console-demo` (a clone of HEAD,
 the installed tools borrowed by symlink, fresh atuin/zoxide DBs seeded from a curated history, so nothing private
-leaks), `capture-pane -e` → HTML → headless Chrome. Commit first (the clone is of HEAD), run
-`scripts/screenshots.sh <name>…`, review the PNGs. Each shot is a `shot_<name>` spec in the script; only `doctor` and
-`dry-run` have one so far — add a spec when another shot needs regenerating, never paste a terminal screenshot.
+leaks; an empty environment plus a whitelist, package managers blocked during setup), `capture-pane -e` → HTML
+→ headless Chrome. Commit first (the clone is of HEAD), run `scripts/screenshots.sh <name>…`, review the PNGs.
+Each shot is a `shot_<name>` spec in the script; only `doctor` and `dry-run` have one so far — add a spec when
+another shot needs regenerating, never paste a terminal screenshot.
 Tools that are often absent from distro repos (lazygit, neovim, atuin, sesh, superfile, carapace, fabric, starship,
 zoxide, tree-sitter, fzf) have
 `install_*_release` helpers that fetch the right arch tarball from GitHub into `~/.local/bin` and verify its

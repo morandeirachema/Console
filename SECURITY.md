@@ -20,6 +20,10 @@ less safe. See [`ROADMAP.md`](ROADMAP.md) for what's still planned.
 - **Imported history is not filtered.** The installer's one-time `atuin import` copies your
   existing `~/.zsh_history` as-is, then runs `atuin history prune` so entries matching the
   secrets/leading-space filters are deleted again; filters otherwise apply only at record time.
+  A manual re-import needs the same follow-up: `atuin import zsh && atuin history prune`. History
+  imported by an installer older than 0.2.0 was never pruned: re-running `./install.sh` prunes an
+  existing history once (marker: `~/.local/state/console/atuin-pruned`), and `--doctor` flags one that
+  hasn't been.
 - **tmux-resurrect** saves window layouts every 15 min. Pane *contents* are off, and the
   save strategy is `pane_current_command`, so only the program name (`nvim`, `ssh`) is written to
   `~/.tmux/resurrect/`, never its arguments (which can carry passwords or tokens).

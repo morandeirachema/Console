@@ -39,6 +39,7 @@ unlink_if_ours "$HOME/.local/bin/tmux-sessionizer"
 unlink_if_ours "$HOME/.local/bin/nas-sync"
 unlink_if_ours "$CONFIG/ghostty/config"
 unlink_if_ours "$CONFIG/atuin/config.toml"
+unlink_if_ours "${ATUIN_HOME:-$HOME/.atuin}/config.toml"   # atuin >= 18.28
 unlink_if_ours "$CONFIG/sesh/sesh.toml"
 unlink_if_ours "$CONFIG/superfile/config.toml"
 unlink_if_ours "$HOME/Library/Application Support/superfile/config.toml"
