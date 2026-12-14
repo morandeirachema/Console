@@ -1076,7 +1076,7 @@ if [ "$XDG" -eq 1 ]; then
     # linked below.) A different live ZDOTDIR is overridden by ours, which comes later — say so.
     if ! grep -qsF "export ZDOTDIR=\"$ZDOTDIR_PATH\"" "$HOME/.zshenv"; then
       grep -qsE '^[[:space:]]*(export[[:space:]]+)?ZDOTDIR=' "$HOME/.zshenv" \
-        && warn "~/.zshenv already sets ZDOTDIR — the line added for --xdg comes later and wins (uninstall.sh removes only ours)"
+        && warn "your .zshenv already sets ZDOTDIR — the line added for --xdg comes later and wins (uninstall.sh removes only ours)"
       printf '\nexport ZDOTDIR="%s"\n' "$ZDOTDIR_PATH" >> "$HOME/.zshenv"
     fi
   fi
