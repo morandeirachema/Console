@@ -10,6 +10,8 @@ that was tagged as a release carries its version (the first tag is `0.1.1`). New
 
 - `prefix f` did nothing on tmux < 3.2 (RHEL 8), which has no popups: the project picker now opens in a window
   there. The `old-tmux` CI job runs it.
+- fzf was never installed where the distro has no package for it (RHEL 8): the release fallback only replaced an
+  fzf that was too old. It now also covers a missing one.
 
 ## 0.2.3 — 2026-12-23
 

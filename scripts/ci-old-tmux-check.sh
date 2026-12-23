@@ -43,13 +43,15 @@ done
 [ "$loaded" -eq 1 ] && ok "tpm loads tmux-resurrect" || bad "tpm did not load tmux-resurrect"
 
 # what prefix+f runs: no popups before tmux 3.2, so the picker must open in a window of its own
-t run-shell "$HOME/.local/bin/sesh-picker" >/dev/null 2>&1
+for c in fzf sesh; do command -v "$c" >/dev/null && ok "$c installed" || bad "$c missing (the picker needs it)"; done
+said="$(t run-shell "$HOME/.local/bin/sesh-picker" 2>&1)"
 picker=0; pane=""
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   pane="$(t capture-pane -p -t ci:sesh 2>&1)"
   grep -q 'sesh>' <<<"$pane" && { picker=1; break; }; sleep 1
 done
-[ "$picker" -eq 1 ] && ok "sesh-picker opens in a window (no popups in tmux $v)" || bad "sesh-picker did not open: $pane"
+[ "$picker" -eq 1 ] && ok "sesh-picker opens in a window (no popups in tmux $v)" \
+  || bad "sesh-picker did not open: $pane; it said: ${said:-nothing}; windows: $(t list-windows -a 2>&1)"
 t kill-server 2>/dev/null
 
 # doctor's own exit code is not asserted (see the header), only its line about this link

@@ -616,7 +616,12 @@ else
 fi
 
 # --- fzf ---
-have fzf || { info "Installing fzf…"; pkg_install fzf || warn "fzf failed"; }
+if ! have fzf; then
+  info "Installing fzf…"
+  if pkg_install fzf; then :
+  elif [ "$OFFLINE" -eq 1 ] || [ "$PM" = brew ]; then warn "fzf failed"
+  else install_fzf_release || warn "fzf failed — see https://github.com/junegunn/fzf/releases"; fi   # not packaged on RHEL 8
+fi
 # Debian/Ubuntu (and older Fedora/RHEL) ship an fzf without `--zsh`: fetch a current release (Linux only)
 if have fzf && fzf_too_old && [ "$PM" != brew ] && [ "$OFFLINE" -eq 0 ]; then
   info "fzf $(fzf --version | awk '{print $1}') is older than 0.48 (no 'fzf --zsh') — installing a current release into ~/.local/bin…"
