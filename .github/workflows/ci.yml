@@ -167,6 +167,10 @@ jobs:
             test -L "$HOME/.config/starship.toml" || { echo "::error::starship.toml not symlinked"; exit 1; }
             # the shell must really start: zinit cloned, turbo plugins loaded, bindings present
             bash scripts/ci-zsh-check.sh ${{ matrix.zshcheck }} || { echo "::error::interactive zsh check failed"; exit 1; }
+            # --doctor with the flags of the install it follows must come out clean (offline: starship and zinit are legitimately missing)
+            if [ -z "${{ matrix.zshcheck }}" ]; then
+              ./install.sh --doctor ${{ matrix.args }} || { echo "::error::--doctor reports problems after a minimal install"; exit 1; }
+            fi
             ${{ matrix.post }}
             echo "smoke OK on ${{ matrix.name }}"
           '
@@ -201,6 +205,7 @@ jobs:
           test -L "$HOME/.zshrc"                || { echo "::error::~/.zshrc not symlinked";      exit 1; }
           test -L "$HOME/.config/starship.toml" || { echo "::error::starship.toml not symlinked"; exit 1; }
           bash scripts/ci-zsh-check.sh          || { echo "::error::interactive zsh check failed"; exit 1; }
+          ./install.sh --doctor --minimal       || { echo "::error::--doctor reports problems after a minimal install"; exit 1; }
           echo "smoke OK on macOS"
 
   # The non-minimal path on macOS: --minimal (above) skips the whole extras block, so the brew

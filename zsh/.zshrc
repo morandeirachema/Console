@@ -113,11 +113,14 @@ if [[ -r "$ZINIT_HOME/zinit.zsh" ]]; then
   # (nudges you when a typed command has an alias you defined), and
   # history-substring-search. Its keys are bound in atload because in
   # turbo mode the widget does not exist until the plugin is sourced.
+  # Up/Down are bound twice: as ^[[A/^[[B (normal cursor mode) and as terminfo's kcuu1/kcud1
+  # (^[OA/^[OB on xterm-likes), which is what they send once something switches the terminal to
+  # application mode — Debian/Ubuntu's /etc/zsh/zshrc does exactly that.
   YSU_MESSAGE_POSITION="after"
   zinit wait lucid light-mode for \
     ${_cp[Aloxaf/fzf-tab]:+ver${_cp[Aloxaf/fzf-tab]}} Aloxaf/fzf-tab \
     ${_cp[MichaelAquilina/zsh-you-should-use]:+ver${_cp[MichaelAquilina/zsh-you-should-use]}} MichaelAquilina/zsh-you-should-use \
-    atload'bindkey "^[[A" history-substring-search-up; bindkey "^[[B" history-substring-search-down; bindkey "^P" history-substring-search-up; bindkey "^N" history-substring-search-down' \
+    atload'bindkey "^[[A" history-substring-search-up; bindkey "^[[B" history-substring-search-down; bindkey "^P" history-substring-search-up; bindkey "^N" history-substring-search-down; [[ -n ${terminfo[kcuu1]} ]] && bindkey "${terminfo[kcuu1]}" history-substring-search-up; [[ -n ${terminfo[kcud1]} ]] && bindkey "${terminfo[kcud1]}" history-substring-search-down' \
     ${_cp[zsh-users/zsh-history-substring-search]:+ver${_cp[zsh-users/zsh-history-substring-search]}} \
         zsh-users/zsh-history-substring-search
 else

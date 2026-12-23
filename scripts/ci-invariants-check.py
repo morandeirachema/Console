@@ -163,12 +163,17 @@ check(all(ref != "-" for ref in pins.values()), "every entry is pinned (no '-' r
 bad_sha = [r for (k, r), ref in pins.items() if k in ("zinit", "zsh", "tmux") and not re.fullmatch(r"[0-9a-f]{40}", ref)]
 check(not bad_sha, "plugin pins are full commit SHAs" + (f" — not: {bad_sha}" if bad_sha else ""))
 inst = read("install.sh")
-looked_up = set(re.findall(r"release_api ([\w.-]+/[\w.-]+)\)", inst)) | {"ryanoasis/nerd-fonts"}
+looked_up = set(re.findall(r'gh_release_(?:install|fetch) (?:"[^"]*"|\S+) ([\w.-]+/[\w.-]+) ', inst))
 missing = sorted(r for r in looked_up if ("release", r) not in pins)
 check(not missing, f"all {len(looked_up)} release lookups are pinned" + (f" — missing: {missing}" if missing else ""))
+listed = set(re.findall(r"^(?:RELEASE_TOOLS=\")?\w+ ([\w.-]+/[\w.-]+) [\w-]+\"?$", inst, re.M))
+check(listed == looked_up - {"ryanoasis/nerd-fonts"}, "RELEASE_TOOLS (what a re-run updates) lists every release tool"
+      + (f" — differ: {sorted(listed ^ (looked_up - {'ryanoasis/nerd-fonts'}))}" if listed != looked_up - {"ryanoasis/nerd-fonts"} else ""))
+check(not re.search(r"\|\s*(?:sh|bash)\b", re.sub(r"#.*", "", inst)), "install.sh pipes nothing into a shell")
 stale = sorted(r for (k, r) in pins if k == "release" and r not in looked_up)
 check(not stale, "no release pin is unused" + (f" — unused: {stale}" if stale else ""))
 zblock = zshrc[zshrc.index("zinit wait lucid"):zshrc.index("else\n  # No zinit")]
+zblock = re.sub(r"^\s*#.*$", "", zblock, flags=re.M)   # prose may contain a/b words
 loaded = {t for t in zblock.split() if re.fullmatch(r"[A-Za-z][\w-]*/[\w.-]+", t)}   # bare owner/repo tokens
 zpins = {r for (k, r) in pins if k == "zsh"}
 check(loaded == zpins, f"zsh plugins in .zshrc ({len(loaded)}) == pins.lock zsh entries ({len(zpins)})"
@@ -177,7 +182,7 @@ no_ice = sorted(r for r in loaded if f"${{_cp[{r}]:+ver${{_cp[{r}]}}}}" not in z
 check(not no_ice, "each zsh plugin carries its ver ice" + (f" — missing: {no_ice}" if no_ice else ""))
 check(("zinit", "zdharma-continuum/zinit") in pins and "ZINIT_PIN:=${_cp[zdharma-continuum/zinit]}" in zshrc,
       "zinit itself is pinned through ZINIT_PIN")
-tmux_loop = set(re.findall(r"tmux-plugins/[\w-]+", inst[inst.index("for tp in"):inst.index("for tp in") + 200]))
+tmux_loop = set(re.findall(r"tmux-plugins/[\w-]+", re.search(r'^TMUX_PLUGINS="([^"]*)"', inst, re.M).group(1)))
 tpins = {r for (k, r) in pins if k == "tmux"}
 check(tmux_loop == tpins, f"tmux plugins in install.sh == pins.lock tmux entries ({len(tpins)})")
 

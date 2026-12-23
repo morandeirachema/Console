@@ -185,7 +185,14 @@ alias gla='git log --oneline --graph --decorate --all'
 # --- handy ---
 alias reload='exec zsh'                 # reload shell after config changes
 alias zshrc='${EDITOR:-nano} ${ZDOTDIR:-$HOME}/.zshrc'   # follows --xdg
-alias please='sudo $(fc -ln -1)'        # re-run last command with sudo
+# re-run the last command with sudo — the whole line, through a root shell, so quotes, pipes and
+# redirects (`echo x > /etc/y`) work; plain `sudo $(fc -ln -1)` passed them to the command as text
+please() {
+  local cmd; cmd="$(fc -ln -1)" || return
+  [[ -n "$cmd" ]] || return 1
+  print -ru2 -- "sudo: $cmd"
+  sudo zsh -fc "$cmd"
+}
 alias myip='curl -s https://ifconfig.me; echo'   # https://ifconfig.me
 # listening ports — ss on Linux, lsof on macOS
 if command -v ss >/dev/null; then

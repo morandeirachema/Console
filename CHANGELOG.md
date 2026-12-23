@@ -6,10 +6,34 @@ that was tagged as a release carries its version (the first tag is `0.1.1`). New
 
 ## Unreleased
 
-Run `git pull`, then reload tmux (`prefix r`, or restart it) to get session persistence.
+Run `git pull && ./install.sh`, then reload tmux (`prefix r`, or restart it) to get session persistence.
+
+### Changed
+
+- **A re-run updates release binaries and tmux plugins to `pins.lock`.** install.sh skipped any tool already
+  present, so a new pin never reached an installed machine, though the README said it did. Tools in
+  `~/.local/bin` older than their pin are updated (never downgraded, and nothing installed elsewhere is
+  touched), and `--doctor` reports them.
+- One verified download path (`gh_release_fetch`/`gh_release_install`) replaces 11 near-copies. The piped
+  starship and zoxide installers are gone: a CPU with no release build gets a warning instead.
+- Arch: one `pacman -Syu` per run, then `pacman -S --needed`, instead of a full upgrade per package.
+- `vendor-plugins.sh` also bundles the tmux plugins. `--doctor` also checks tldr, rsync, the tmux plugins and
+  the WSL fragment.
 
 ### Fixed
 
+- **The documented restore recipe could copy `/` into your home.** `ls -1dt` fails under the shipped `ls` → `eza`
+  alias, which left `$b` empty and turned the last step into `cp -a "/." ~/`. It now avoids the alias and stops
+  when no backup is found.
+- The restore recipe and `uninstall.sh` pointed at the newest backup, which after a second run holds only
+  `~/.gitconfig`; both now pick the newest one with a `.zshrc`.
+- `please` broke on quotes, pipes and redirects; it now runs the whole line in a root shell.
+- `--doctor --minimal` always failed after a clean minimal install (nvim, tree-sitter, the delta include).
+- tmux < 3.1 (RHEL 8) never read the config: `~/.tmux.conf` is linked there, and one that shadows ours on newer
+  tmux is reported. `prefix r` honours `XDG_CONFIG_HOME`.
+- Up/Down history search in application cursor mode (Debian/Ubuntu).
+- `uninstall.sh` removes the WSL Windows Terminal fragment, and finds the git-delta include when the clone path
+  has regex characters or a symlinked directory.
 - **tmux session persistence never loaded.** tpm looks for plugins next to the config
   (`~/.config/tmux/plugins/`), but install.sh clones them into `~/.tmux/plugins/`, so tpm ran and loaded
   nothing: no `prefix Ctrl-s` / `Ctrl-r`, no 15-minute auto-save. `tmux.conf` now sets

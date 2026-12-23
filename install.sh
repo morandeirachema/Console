@@ -8,7 +8,7 @@
 #    --minimal      zsh + plugins + prompt + fzf/bat/fd/rg only (skip eza/delta/tldr/lazygit/atuin/sesh/spf/tmux/nvim/terminals/font)
 #    --server       headless box: skip the Nerd Font + all terminal configs (they live on your client)
 #    --offline      air-gapped: no internet fetches — packages must come from your mirror,
-#                   and skip the curl-installer fallbacks, release binaries, and font download
+#                   and skip the GitHub release-binary fallbacks and the font download
 #    --xdg          XDG layout: put .zshrc under ZDOTDIR=~/.config/zsh (keeps $HOME tidy)
 #    --no-nvim      don't install Neovim/LazyVim or touch ~/.config/nvim
 #    --no-fabric    don't install fabric (the AI-patterns CLI)
@@ -17,7 +17,8 @@
 #    --no-kitty     don't link the kitty terminal config
 #    --no-font      don't download the Nerd Font
 #    --no-chsh      don't change the default login shell
-#    -y|--yes       non-interactive
+#    -y|--yes       accepted for scripts; the run never asks questions itself (sudo, chsh and
+#                   brew may still ask for your password — pass --no-chsh on unattended boxes)
 # ============================================================
 set -euo pipefail
 
@@ -73,6 +74,9 @@ atuin_db() { local p; for p in "$ATUIN_DIR/data/history.db" "${XDG_DATA_HOME:-$H
   [ -f "$p" ] && { echo "$p"; return 0; }; done; return 1; }
 # prune/list refuse to run without $ATUIN_SESSION, which only an interactive shell with atuin loaded sets
 atuin_s() { ATUIN_SESSION="$(atuin uuid 2>/dev/null)" atuin "$@"; }
+# Is the git-delta include already in ~/.gitconfig? A here-string, not `git … | grep -q`: under
+# pipefail an early grep exit can SIGPIPE git and read as "absent" — re-runs would then add a duplicate.
+has_delta_include() { grep -qxF "$REPO_DIR/git/delta.gitconfig" <<<"$(git config --global --get-all include.path 2>/dev/null)"; }
 dry()  { [ "$DRY" -eq 1 ]; }                     # true in --dry-run
 # Run a command with its output copied into the audit log and its exit status recorded there.
 # The log used to hold step titles only, so a package step that "ran" but left nothing behind
@@ -104,12 +108,16 @@ font_present() {
 # WSL: install the Windows Terminal fragment (Catppuccin scheme + a "Console (WSL)" profile with the
 # Nerd Font) into %LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\console\. Fragments are additive
 # and never touch the user's own settings.json. Everything is guarded — a missing cmd.exe just skips it.
-wsl_terminal_fragment() {
-  local lad dir
-  have cmd.exe && have wslpath || return 0
+wsl_fragment_dir() {   # prints the fragment dir, or fails when the Windows side can't be reached
+  local lad
+  have cmd.exe && have wslpath || return 1
   lad="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')"
-  [ -n "$lad" ] || return 0
-  dir="$(wslpath -u "$lad" 2>/dev/null)/Microsoft/Windows Terminal/Fragments/console"
+  [ -n "$lad" ] || return 1
+  printf '%s/Microsoft/Windows Terminal/Fragments/console' "$(wslpath -u "$lad" 2>/dev/null)"
+}
+wsl_terminal_fragment() {
+  local dir
+  dir="$(wsl_fragment_dir)" || return 0
   if dry; then info "[dry-run] copy windows-terminal/console.json → $dir/console.json"; return 0; fi
   mkdir -p "$dir" 2>/dev/null || { warn "Windows Terminal fragment: cannot write $dir"; return 0; }
   if cp "$REPO_DIR/windows-terminal/console.json" "$dir/console.json" 2>/dev/null; then
@@ -145,8 +153,10 @@ release_api() { # <owner/repo> → API URL of the pinned release, else of the la
 # saved releases API response. For projects that publish no checksum file (tree-sitter; neovim since
 # it dropped its .sha256sum sidecars). Prints nothing when the asset or its digest is absent.
 gh_asset_digest() {   # <release.json> <asset name>
-  awk -v a="\"name\": \"$2\"" 'index($0, a) { f = 1 }
-       f && /"digest":/ { sub(/.*"sha256:/, ""); sub(/".*/, ""); print; exit }' "$1"
+  tr ',' '\n' < "$1" | awk -v n="\"name\": \"$2\"" -v m="\"name\":\"$2\"" '
+    done { next }   # read to the end: exiting early would SIGPIPE tr under pipefail
+    index($0, n) || index($0, m) { f = 1; next }
+    f && /"digest":/ { if (match($0, /sha256:[0-9a-f]+/)) print substr($0, RSTART + 7, RLENGTH - 7); done = 1 }'
 }
 # A release lookup that yields no tag must say why, not fail silently: curl without -f saves GitHub's
 # error JSON (a 403 rate limit, a 404 for a bad pin) as if it were the release. Unauthenticated calls
@@ -160,396 +170,181 @@ api_fail() {   # <saved API response> <owner/repo>
 }
 
 # --- release-binary fallbacks (used when a tool isn't in the repos) ---
-install_lazygit_release() {   # https://github.com/jesseduffield/lazygit
-  local arch tmp ver want got rel
-  dry && { info "[dry-run] download + install lazygit (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="linux_x86_64" ;;   # assets were renamed to lowercase in 2026 (checksums.txt always was)
-    aarch64) arch="linux_arm64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api jesseduffield/lazygit)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" jesseduffield/lazygit; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/lg.tgz" \
-    "https://github.com/jesseduffield/lazygit/releases/download/v${ver}/lazygit_${ver}_${arch}.tar.gz" \
-    || { rm -rf "$tmp"; return 1; }
-  # verify SHA256 against the release's published checksums.txt before trusting it
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/jesseduffield/lazygit/releases/download/v${ver}/checksums.txt"; then
-    want="$(grep -iE "  lazygit_${ver}_${arch}\.tar\.gz$" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/lg.tgz")"
-    if [ -z "$want" ]; then
-      warn "lazygit: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "lazygit checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch lazygit checksums — refusing to install"; rm -rf "$tmp"; return 1
+# One code path for every GitHub download, at the pins.lock tag. The SHA256 comes from the release's
+# metadata (the API's per-asset `digest`); a release without one falls back to the project's own checksum
+# file where it publishes one. No hash, a mismatch or a failed fetch → refuse, install nothing.
+# Asset templates: @V@ = the version (tag minus a leading v), @A@ = the resolved asset name.
+rel_arch() { case "$(uname -m)" in x86_64|amd64) echo "$1";; aarch64|arm64) echo "$2";; *) return 1;; esac; }   # <x86_64 spelling> <arm64 spelling>
+rel_os()   { if [ "$(uname -s)" = Darwin ]; then echo "$2"; else echo "$1"; fi; }                           # <Linux spelling> <macOS spelling>
+# gh_release_fetch <label> <owner/repo> <asset> <out-file> [<checksum-file>]  → sets REL_ASSET
+gh_release_fetch() {
+  local label="$1" repo="$2" asset="$3" out="$4" sums="${5:-}" rel="$4.json" tag ver want got
+  gh_curl -o "$rel" "$(release_api "$repo")" || { warn "$label: could not reach the GitHub API"; return 1; }
+  tag="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$rel" | head -1)"
+  [ -n "$tag" ] || { api_fail "$rel" "$repo"; return 1; }
+  ver="${tag#v}"; asset="${asset//@V@/$ver}"; sums="${sums//@V@/$ver}"; sums="${sums//@A@/$asset}"
+  REL_ASSET="$asset"
+  want="$(gh_asset_digest "$rel" "$asset")"
+  curl -sSfL -o "$out" "https://github.com/$repo/releases/download/$tag/$asset" \
+    || { warn "$label: download of $asset failed"; return 1; }
+  if [ -z "$want" ] && [ -n "$sums" ] \
+     && curl -sSfL -o "$out.sums" "https://github.com/$repo/releases/download/$tag/$sums"; then
+    # "<hash>  <file>" lines (optionally "*file" or a path), or a per-asset file holding just the hash
+    want="$(awk -v a="$asset" 'NF == 1 { print $1; exit }
+            { f = $NF; sub(/^\*/, "", f); n = split(f, p, "/"); if (p[n] == a) { print $1; exit } }' "$out.sums")"
   fi
-  tar xzf "$tmp/lg.tgz" -C "$tmp" lazygit || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/lazygit" "$HOME/.local/bin/lazygit"
-  rm -rf "$tmp"
+  rm -f "$out.sums"
+  got="$(sha256_of "$out")"
+  if [ -z "$want" ]; then warn "$label: no published SHA256 for $asset — refusing to install"; rm -f "$out"; return 1
+  elif [ "$want" != "$got" ]; then warn "$label checksum mismatch — refusing to install"; rm -f "$out"; return 1; fi
+}
+# gh_release_install <label> <owner/repo> <asset> <binary> [<checksum-file>] — fetch, verify, unpack,
+# and install <binary> into ~/.local/bin
+gh_release_install() {
+  local label="$1" repo="$2" asset="$3" bin="$4" sums="${5:-}" tmp f rc=1
+  dry && { info "[dry-run] download + install $label (GitHub release)"; return 0; }
+  tmp="$(mktemp -d)"
+  if gh_release_fetch "$label" "$repo" "$asset" "$tmp/dl" "$sums"; then
+    mkdir -p "$tmp/x"
+    case "$REL_ASSET" in
+      *.tar.gz|*.tgz) tar xzf "$tmp/dl" -C "$tmp/x" ;;
+      *.gz)           gunzip -c "$tmp/dl" > "$tmp/x/$bin" ;;
+      *)              false ;;
+    esac && f="$(find "$tmp/x" -type f -name "$bin" | head -1)" && [ -n "$f" ] \
+      && mkdir -p "$HOME/.local/bin" && install "$f" "$HOME/.local/bin/$bin" && rc=0
+  fi
+  rm -rf "$tmp"; return "$rc"
 }
 
-install_atuin_release() {     # https://github.com/atuinsh/atuin/releases
-  local arch tmp ver want got asset rel
-  dry && { info "[dry-run] download + install atuin (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="x86_64" ;;
-    aarch64) arch="aarch64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api atuinsh/atuin)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" atuinsh/atuin; rm -rf "$tmp"; return 1; }
-  asset="atuin-${arch}-unknown-linux-gnu.tar.gz"
-  curl -sSfL -o "$tmp/atuin.tgz" \
-    "https://github.com/atuinsh/atuin/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  # each asset ships a sibling .sha256 ("<hash>  <file>") — verify before trusting it
-  if curl -sSfL -o "$tmp/sum" \
-       "https://github.com/atuinsh/atuin/releases/download/v${ver}/${asset}.sha256"; then
-    want="$(awk '{print $1}' "$tmp/sum" | head -1)"
-    got="$(sha256_of "$tmp/atuin.tgz")"
-    if [ -z "$want" ]; then
-      warn "atuin: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "atuin checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch atuin checksums — refusing to install"; rm -rf "$tmp"; return 1
+install_lazygit_release() {     # https://github.com/jesseduffield/lazygit
+  local a; a="$(rel_arch x86_64 arm64)" || return 1
+  gh_release_install lazygit jesseduffield/lazygit "lazygit_@V@_$(rel_os linux darwin)_${a}.tar.gz" lazygit checksums.txt
+}
+install_atuin_release() {       # https://github.com/atuinsh/atuin
+  local a; a="$(rel_arch x86_64 aarch64)" || return 1
+  gh_release_install atuin atuinsh/atuin "atuin-${a}-$(rel_os unknown-linux-gnu apple-darwin).tar.gz" atuin "@A@.sha256"
+}
+install_sesh_release() {        # https://github.com/joshmedeski/sesh
+  local a; a="$(rel_arch x86_64 arm64)" || return 1
+  gh_release_install sesh joshmedeski/sesh "sesh_$(rel_os Linux Darwin)_${a}.tar.gz" sesh "sesh_@V@_checksums.txt"
+}
+install_superfile_release() {   # https://github.com/yorukot/superfile
+  local a; a="$(rel_arch amd64 arm64)" || return 1
+  gh_release_install superfile yorukot/superfile "superfile-$(rel_os linux darwin)-v@V@-${a}.tar.gz" spf "superfile-v@V@-checksums.txt"
+}
+install_fzf_release() {         # https://github.com/junegunn/fzf
+  local a; a="$(rel_arch amd64 arm64)" || return 1
+  gh_release_install fzf junegunn/fzf "fzf-@V@-$(rel_os linux darwin)_${a}.tar.gz" fzf "fzf_@V@_checksums.txt"
+}
+install_carapace_release() {    # https://github.com/carapace-sh/carapace-bin
+  local a; a="$(rel_arch amd64 arm64)" || return 1
+  gh_release_install carapace carapace-sh/carapace-bin "carapace-bin_@V@_$(rel_os linux darwin)_${a}.tar.gz" carapace "carapace-bin_@V@_checksums.txt"
+}
+install_fabric_release() {      # https://github.com/danielmiessler/fabric
+  local a; a="$(rel_arch x86_64 arm64)" || return 1
+  gh_release_install fabric danielmiessler/fabric "fabric_$(rel_os Linux Darwin)_${a}.tar.gz" fabric "fabric_@V@_checksums.txt"
+}
+install_zoxide_release() {      # https://github.com/ajeetdsouza/zoxide (replaces the piped installer)
+  local a; a="$(rel_arch x86_64 aarch64)" || return 1
+  gh_release_install zoxide ajeetdsouza/zoxide "zoxide-@V@-${a}-$(rel_os unknown-linux-musl apple-darwin).tar.gz" zoxide
+}
+install_starship_release() {    # https://github.com/starship/starship (replaces the piped installer)
+  local a; a="$(rel_arch x86_64 aarch64)" || return 1
+  gh_release_install starship starship/starship "starship-${a}-$(rel_os unknown-linux-musl apple-darwin).tar.gz" starship "@A@.sha256"
+}
+install_tree_sitter_release() { # https://github.com/tree-sitter/tree-sitter
+  # nvim-treesitter's `main` branch shells out to the tree-sitter CLI to build parsers
+  local a; a="$(rel_arch x64 arm64)" || return 1
+  gh_release_install "the tree-sitter CLI" tree-sitter/tree-sitter "tree-sitter-$(rel_os linux macos)-${a}.gz" tree-sitter
+}
+install_neovim_release() {      # https://github.com/neovim/neovim — a whole runtime dir, not one binary
+  local a d tmp rc=1
+  a="$(rel_arch x86_64 arm64)" || return 1
+  dry && { info "[dry-run] download + install Neovim (GitHub release)"; return 0; }
+  d="nvim-$(rel_os linux macos)-${a}"; tmp="$(mktemp -d)"
+  if gh_release_fetch neovim neovim/neovim "${d}.tar.gz" "$tmp/nvim.tgz" "@A@.sha256sum" \
+     && tar xzf "$tmp/nvim.tgz" -C "$tmp" && [ -x "$tmp/$d/bin/nvim" ]; then
+    mkdir -p "$HOME/.local/bin"; rm -rf "$HOME/.local/nvim-dist"
+    mv "$tmp/$d" "$HOME/.local/nvim-dist" && ln -sf "$HOME/.local/nvim-dist/bin/nvim" "$HOME/.local/bin/nvim" && rc=0
   fi
-  tar xzf "$tmp/atuin.tgz" -C "$tmp" || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"
-  install "$(find "$tmp" -type f -name atuin | head -1)" "$HOME/.local/bin/atuin" || { rm -rf "$tmp"; return 1; }
-  rm -rf "$tmp"
+  rm -rf "$tmp"; return "$rc"
 }
 
-install_sesh_release() {      # https://github.com/joshmedeski/sesh/releases
-  local arch tmp ver want got rel
-  dry && { info "[dry-run] download + install sesh (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="Linux_x86_64" ;;
-    aarch64) arch="Linux_arm64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api joshmedeski/sesh)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" joshmedeski/sesh; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/sesh.tgz" \
-    "https://github.com/joshmedeski/sesh/releases/download/v${ver}/sesh_${arch}.tar.gz" \
-    || { rm -rf "$tmp"; return 1; }
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/joshmedeski/sesh/releases/download/v${ver}/sesh_${ver}_checksums.txt"; then
-    want="$(grep -E "  sesh_${arch}\.tar\.gz$" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/sesh.tgz")"
-    if [ -z "$want" ]; then
-      warn "sesh: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "sesh checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch sesh checksums — refusing to install"; rm -rf "$tmp"; return 1
+# Release binaries never update through a package manager, so a re-run moves the ones in ~/.local/bin up
+# to their pins.lock version (never down, and never a tool that comes from anywhere else on PATH).
+# <install_*_release name> <owner/repo> <binary>
+RELEASE_TOOLS="lazygit jesseduffield/lazygit lazygit
+atuin atuinsh/atuin atuin
+sesh joshmedeski/sesh sesh
+superfile yorukot/superfile spf
+fzf junegunn/fzf fzf
+carapace carapace-sh/carapace-bin carapace
+fabric danielmiessler/fabric fabric
+zoxide ajeetdsouza/zoxide zoxide
+starship starship/starship starship
+tree_sitter tree-sitter/tree-sitter tree-sitter
+neovim neovim/neovim nvim"
+# release_outdated <owner/repo> <binary> → prints "<installed> <pinned>" when ours is older than the pin
+release_outdated() {
+  local bin="$HOME/.local/bin/$2" pin cur h
+  [ "$(command -v "$2" 2>/dev/null)" = "$bin" ] || return 1
+  if [ -L "$bin" ]; then   # someone else's link, except our own nvim → nvim-dist
+    [ "$(readlink "$bin")" = "$HOME/.local/nvim-dist/bin/nvim" ] || return 1
   fi
-  tar xzf "$tmp/sesh.tgz" -C "$tmp" sesh || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/sesh" "$HOME/.local/bin/sesh"
-  rm -rf "$tmp"
+  pin="$(pin_of release "$1")"; pin="${pin#v}"; [ -n "$pin" ] || return 1
+  # the first x.y.z printed, or lazygit's leading `version=` field (its line also has a `git version=`).
+  # A throw-away HOME: some of these create state dirs even for --version (dry-run/doctor write nothing)
+  h="$(mktemp -d)"
+  cur="$(env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$h" "$bin" --version </dev/null 2>/dev/null \
+         | awk '!v { if (match($0, /(^|[ ,])version=[0-9][0-9.]*/) || match($0, /[0-9]+\.[0-9][0-9.]*/)) {
+                      v = substr($0, RSTART, RLENGTH); sub(/.*=/, "", v); print v } }')" || cur=""
+  rm -rf "$h"
+  [ -n "$cur" ] && [ "$cur" != "$pin" ] || return 1
+  [ "$(printf '%s\n%s\n' "$cur" "$pin" | sort -V | sed -n 1p)" = "$cur" ] || return 1
+  echo "$cur $pin"
+}
+release_skipped() { case "$1" in fabric) [ "$NO_FABRIC" -eq 1 ];; neovim|tree_sitter) [ "$NO_NVIM" -eq 1 ];; *) return 1;; esac; }
+
+TMUX_PLUGINS="tmux-plugins/tpm tmux-plugins/tmux-resurrect tmux-plugins/tmux-continuum"   # commits: pins.lock
+# tmux_plugin_sync <owner/repo> <commit or ""> <dest> — clone, or move an existing clone, to exactly
+# <commit> and verify HEAD is it ("" = the branch tip, new clones only). The checkout sits on `master`
+# tracking origin, so tpm's own update (prefix U) can still pull later.
+tmux_plugin_sync() {
+  local repo="$1" sha="$2" dest="$3" new=0
+  if [ ! -d "$dest" ]; then
+    new=1; mkdir -p "$dest" && git -C "$dest" init -q && git -C "$dest" remote add origin "https://github.com/$repo" \
+      || { rm -rf "$dest"; return 1; }
+  fi
+  git -C "$dest" fetch -q --depth 1 origin "${sha:-HEAD}" \
+    && git -C "$dest" checkout -q -B master FETCH_HEAD \
+    && git -C "$dest" config branch.master.remote origin \
+    && git -C "$dest" config branch.master.merge refs/heads/master \
+    && { [ -z "$sha" ] || [ "$(git -C "$dest" rev-parse HEAD)" = "$sha" ]; } \
+    || { [ "$new" -eq 0 ] || rm -rf "$dest"; return 1; }
 }
 
-install_superfile_release() { # https://github.com/yorukot/superfile/releases
-  local arch tmp ver want got asset bin rel
-  dry && { info "[dry-run] download + install superfile (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="amd64" ;;
-    aarch64) arch="arm64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api yorukot/superfile)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" yorukot/superfile; rm -rf "$tmp"; return 1; }
-  asset="superfile-linux-v${ver}-${arch}.tar.gz"
-  curl -sSfL -o "$tmp/spf.tgz" \
-    "https://github.com/yorukot/superfile/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/yorukot/superfile/releases/download/v${ver}/superfile-v${ver}-checksums.txt"; then
-    want="$(grep -F "$asset" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/spf.tgz")"
-    if [ -z "$want" ]; then
-      warn "superfile: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "superfile checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch superfile checksums — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/spf.tgz" -C "$tmp" || { rm -rf "$tmp"; return 1; }
-  bin="$(find "$tmp" -type f -name spf | head -1)"
-  [ -n "$bin" ] || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$bin" "$HOME/.local/bin/spf"
-  rm -rf "$tmp"
+# tmux < 3.1 (RHEL/Rocky/Alma 8 ship 2.7) never looks in ~/.config/tmux — only ~/.tmux.conf. An
+# unknown/unparsable version counts as new.
+tmux_too_old() {
+  local v; v="$(tmux -V 2>/dev/null | awk '{print $2}' | sed 's/^next-//; s/[^0-9.].*$//')"
+  [ -n "$v" ] || return 1
+  [ "$(printf '%s\n3.1\n' "$v" | sort -V | head -1)" != "3.1" ]
+}
+# ~/.tmux.conf state: "ours" (our link), "none", or "foreign" (a real file / someone else's link —
+# tmux reads it BEFORE ~/.config/tmux/tmux.conf, so it silently shadows ours)
+tmux_home_conf() {
+  local f="$HOME/.tmux.conf"
+  if [ -L "$f" ] && [ "$(readlink "$f")" = "$REPO_DIR/tmux/tmux.conf" ]; then echo ours
+  elif [ -e "$f" ] || [ -L "$f" ]; then echo foreign
+  else echo none; fi
 }
 
-install_fzf_release() {       # https://github.com/junegunn/fzf/releases
-  local arch tmp ver want got asset rel
-  dry && { info "[dry-run] download + install fzf (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="linux_amd64" ;;
-    aarch64) arch="linux_arm64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api junegunn/fzf)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" junegunn/fzf; rm -rf "$tmp"; return 1; }
-  asset="fzf-${ver}-${arch}.tar.gz"
-  curl -sSfL -o "$tmp/fzf.tgz" \
-    "https://github.com/junegunn/fzf/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/junegunn/fzf/releases/download/v${ver}/fzf_${ver}_checksums.txt"; then
-    want="$(grep -F "$asset" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/fzf.tgz")"
-    if [ -z "$want" ]; then
-      warn "fzf: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "fzf checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch fzf checksums — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/fzf.tgz" -C "$tmp" fzf || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/fzf" "$HOME/.local/bin/fzf"
-  rm -rf "$tmp"
-}
 # fzf older than 0.48 has no `fzf --zsh`; the shell then needs the distro's key-bindings files,
 # which minimal/cloud/container images strip with /usr/share/doc — so Ctrl-T/Alt-C would be dead.
 fzf_too_old() {
   local v; v="$(fzf --version 2>/dev/null | awk '{print $1}')"
   [ -n "$v" ] || return 0
   [ "$(printf '%s\n0.48.0\n' "$v" | sort -V | head -1)" != "0.48.0" ]
-}
-
-install_carapace_release() {  # https://github.com/carapace-sh/carapace-bin
-  local arch tmp ver want got rel
-  dry && { info "[dry-run] download + install carapace (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  arch="amd64" ;;
-    aarch64) arch="arm64" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api carapace-sh/carapace-bin)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" carapace-sh/carapace-bin; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/cb.tgz" \
-    "https://github.com/carapace-sh/carapace-bin/releases/download/v${ver}/carapace-bin_${ver}_linux_${arch}.tar.gz" \
-    || { rm -rf "$tmp"; return 1; }
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/carapace-sh/carapace-bin/releases/download/v${ver}/carapace-bin_${ver}_checksums.txt"; then
-    want="$(grep -F "carapace-bin_${ver}_linux_${arch}.tar.gz" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/cb.tgz")"
-    if [ -z "$want" ]; then
-      warn "carapace: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "carapace checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch carapace checksums — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/cb.tgz" -C "$tmp" carapace || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/carapace" "$HOME/.local/bin/carapace"
-  rm -rf "$tmp"
-}
-
-install_fabric_release() {    # https://github.com/danielmiessler/fabric
-  local os arch asset tmp ver want got rel
-  case "$(uname -s)" in
-    Linux)  os="Linux" ;;
-    Darwin) os="Darwin" ;;
-    *) return 1 ;;
-  esac
-  case "$(uname -m)" in
-    x86_64|amd64)  arch="x86_64" ;;
-    aarch64|arm64) arch="arm64" ;;
-    *) return 1 ;;
-  esac
-  dry && { info "[dry-run] download + install fabric (GitHub release)"; return 0; }
-  asset="fabric_${os}_${arch}.tar.gz"
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api danielmiessler/fabric)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" danielmiessler/fabric; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/fabric.tgz" \
-    "https://github.com/danielmiessler/fabric/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  # verify SHA256 against the release's published checksums before trusting it
-  if curl -sSfL -o "$tmp/sums" \
-       "https://github.com/danielmiessler/fabric/releases/download/v${ver}/fabric_${ver}_checksums.txt"; then
-    want="$(grep -F "$asset" "$tmp/sums" | awk '{print $1}' | head -1)"
-    got="$(sha256_of "$tmp/fabric.tgz")"
-    if [ -z "$want" ]; then
-      warn "fabric: asset not listed in the release checksums — refusing to install"; rm -rf "$tmp"; return 1
-    elif [ "$want" != "$got" ]; then
-      warn "fabric checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "could not fetch fabric checksums — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/fabric.tgz" -C "$tmp" fabric || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/fabric" "$HOME/.local/bin/fabric"
-  rm -rf "$tmp"
-}
-
-install_neovim_release() {    # https://github.com/neovim/neovim/releases
-  local asset tmp rel ver want got
-  dry && { info "[dry-run] download + install Neovim (GitHub release)"; return 0; }
-  case "$(uname -m)" in
-    x86_64)  asset="nvim-linux-x86_64.tar.gz" ;;
-    aarch64) asset="nvim-linux-arm64.tar.gz" ;;
-    *) return 1 ;;
-  esac
-  tmp="$(mktemp -d)"
-  # one API response pins the release: the tag we download and the digest we check come from it
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api neovim/neovim)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" neovim/neovim; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/nvim.tgz" "https://github.com/neovim/neovim/releases/download/${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  # SHA256: GitHub's per-asset digest (neovim stopped publishing <asset>.sha256sum files, which is
-  # what this used to fetch — so the fallback refused every install); the sidecar file, if a
-  # release still has one, is the second source.
-  want="$(gh_asset_digest "$rel" "$asset")"
-  if [ -z "$want" ] && curl -sSfL -o "$tmp/nvim.sha" \
-       "https://github.com/neovim/neovim/releases/download/${ver}/${asset}.sha256sum" 2>/dev/null; then
-    want="$(awk '{print $1}' "$tmp/nvim.sha" | head -1)"
-  fi
-  got="$(sha256_of "$tmp/nvim.tgz")"
-  if [ -z "$want" ]; then
-    warn "neovim: no SHA256 published for $asset ($ver) — refusing to install"; rm -rf "$tmp"; return 1
-  elif [ "$want" != "$got" ]; then
-    warn "neovim checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/nvim.tgz" -C "$tmp" || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; rm -rf "$HOME/.local/nvim-dist"
-  mv "$tmp/${asset%.tar.gz}" "$HOME/.local/nvim-dist"   # the tarball unpacks to its own basename
-  ln -sf "$HOME/.local/nvim-dist/bin/nvim" "$HOME/.local/bin/nvim"
-  rm -rf "$tmp"
-}
-
-install_tree_sitter_release() {  # https://github.com/tree-sitter/tree-sitter/releases
-  # nvim-treesitter's `main` branch shells out to the tree-sitter CLI to build
-  # parsers; without it :TSInstall can't compile anything.
-  local os arch asset tmp ver rel want got
-  case "$(uname -s)" in
-    Linux)  os="linux" ;;
-    Darwin) os="macos" ;;
-    *) return 1 ;;
-  esac
-  case "$(uname -m)" in
-    x86_64|amd64)  arch="x64" ;;
-    aarch64|arm64) arch="arm64" ;;
-    *) return 1 ;;
-  esac
-  dry && { info "[dry-run] download + install the tree-sitter CLI (GitHub release)"; return 0; }
-  asset="tree-sitter-${os}-${arch}.gz"
-  tmp="$(mktemp -d)"
-  rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api tree-sitter/tree-sitter)" \
-    || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" tree-sitter/tree-sitter; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/ts.gz" \
-    "https://github.com/tree-sitter/tree-sitter/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  # tree-sitter ships no checksum file; verify against GitHub's per-asset digest
-  want="$(gh_asset_digest "$rel" "$asset")"
-  if [ -n "$want" ]; then
-    got="$(sha256_of "$tmp/ts.gz")"
-    if [ "$want" != "$got" ]; then
-      warn "tree-sitter checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-    fi
-  else
-    warn "no SHA256 digest for $asset in the release metadata — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  gunzip -c "$tmp/ts.gz" > "$tmp/tree-sitter" || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/tree-sitter" "$HOME/.local/bin/tree-sitter"
-  rm -rf "$tmp"
-}
-
-# starship / zoxide: static musl tarballs, verified against GitHub's per-asset digest (starship's
-# .sha256 sidecar as the second source). Return 2 on an architecture with no release asset — the only
-# case where the caller may still use the project's piped installer; 1 on any other failure,
-# including a checksum mismatch (never retried through `curl | sh`).
-install_starship_release() {  # https://github.com/starship/starship/releases
-  local arch asset tmp rel ver want got
-  case "$(uname -m)" in
-    x86_64|amd64)  arch="x86_64" ;;
-    aarch64|arm64) arch="aarch64" ;;
-    *) return 2 ;;
-  esac
-  dry && { info "[dry-run] download + install starship (GitHub release)"; return 0; }
-  asset="starship-${arch}-unknown-linux-musl.tar.gz"
-  tmp="$(mktemp -d)"; rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api starship/starship)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" starship/starship; rm -rf "$tmp"; return 1; }
-  curl -sSfL -o "$tmp/st.tgz" "https://github.com/starship/starship/releases/download/${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  want="$(gh_asset_digest "$rel" "$asset")"
-  if [ -z "$want" ] && curl -sSfL -o "$tmp/st.sha" \
-       "https://github.com/starship/starship/releases/download/${ver}/${asset}.sha256" 2>/dev/null; then
-    want="$(awk '{print $1}' "$tmp/st.sha" | head -1)"
-  fi
-  got="$(sha256_of "$tmp/st.tgz")"
-  if [ -z "$want" ]; then
-    warn "starship: no SHA256 published for $asset ($ver) — refusing to install"; rm -rf "$tmp"; return 1
-  elif [ "$want" != "$got" ]; then
-    warn "starship checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  tar xzf "$tmp/st.tgz" -C "$tmp" starship || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/starship" "$HOME/.local/bin/starship"
-  rm -rf "$tmp"
-}
-
-install_zoxide_release() {    # https://github.com/ajeetdsouza/zoxide/releases
-  local arch asset tmp rel ver want got
-  case "$(uname -m)" in
-    x86_64|amd64)  arch="x86_64" ;;
-    aarch64|arm64) arch="aarch64" ;;
-    *) return 2 ;;
-  esac
-  dry && { info "[dry-run] download + install zoxide (GitHub release)"; return 0; }
-  tmp="$(mktemp -d)"; rel="$tmp/release.json"
-  gh_curl -o "$rel" "$(release_api ajeetdsouza/zoxide)" || { rm -rf "$tmp"; return 1; }
-  ver="$(sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' "$rel" | head -1)"
-  [ -n "$ver" ] || { api_fail "$rel" ajeetdsouza/zoxide; rm -rf "$tmp"; return 1; }
-  asset="zoxide-${ver}-${arch}-unknown-linux-musl.tar.gz"
-  curl -sSfL -o "$tmp/zx.tgz" "https://github.com/ajeetdsouza/zoxide/releases/download/v${ver}/${asset}" \
-    || { rm -rf "$tmp"; return 1; }
-  want="$(gh_asset_digest "$rel" "$asset")"; got="$(sha256_of "$tmp/zx.tgz")"
-  if [ -z "$want" ]; then
-    warn "zoxide: no SHA256 published for $asset — refusing to install"; rm -rf "$tmp"; return 1
-  elif [ "$want" != "$got" ]; then
-    warn "zoxide checksum mismatch — refusing to install"; rm -rf "$tmp"; return 1
-  fi
-  mkdir "$tmp/x" && tar xzf "$tmp/zx.tgz" -C "$tmp/x" || { rm -rf "$tmp"; return 1; }
-  [ -f "$tmp/x/zoxide" ] || { rm -rf "$tmp"; return 1; }
-  mkdir -p "$HOME/.local/bin"; install "$tmp/x/zoxide" "$HOME/.local/bin/zoxide"
-  rm -rf "$tmp"
 }
 
 ts_version() { tree-sitter --version 2>/dev/null | sed -n '1s/^tree-sitter \([0-9][0-9.]*\).*/\1/p'; }
@@ -584,7 +379,7 @@ pkg_install() {
     brew)   logged brew install "$@";;
     apt)    logged $SUDO apt-get install -y "$@";;
     dnf)    logged $SUDO dnf install -y "$@";;
-    pacman) logged $SUDO pacman -Syu --needed --noconfirm "$@";;
+    pacman) logged $SUDO pacman -S --needed --noconfirm "$@";;   # the one -Syu ran up front
     zypper) logged $SUDO zypper install -y "$@";;
     *) return 1;;
   esac
@@ -601,6 +396,7 @@ snapshot() {
     "${XDG_CONFIG_HOME:-$HOME/.config}/zsh/.zshrc"
     "${XDG_CONFIG_HOME:-$HOME/.config}/starship.toml"
     "${XDG_CONFIG_HOME:-$HOME/.config}/tmux/tmux.conf"
+    "$HOME/.tmux.conf"                    # linked only for tmux < 3.1
     "${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/config"
     "${XDG_CONFIG_HOME:-$HOME/.config}/atuin/config.toml"
     "$ATUIN_DIR/config.toml"              # atuin >= 18.28 writes a default here (enter_accept = true)
@@ -665,7 +461,7 @@ doctor() {
   else dn "zinit not cloned yet (installs on first zsh launch)"; fi
 
   dh "CLI tools"
-  for t in fzf zoxide eza rg delta lazygit atuin sesh spf jq yq direnv carapace tmux pass fabric; do
+  for t in fzf zoxide eza rg delta tldr lazygit atuin sesh spf jq yq direnv rsync carapace tmux pass fabric; do
     if have "$t"; then dg "$t"
     elif [ "$t" = fabric ] && [ "$NO_FABRIC" -eq 1 ]; then do_ "fabric not installed (optional: --no-fabric)"
     elif [ "$MINIMAL" -eq 1 ] && ! case "$t" in fzf|zoxide|rg) false ;; *) true ;; esac; then dn "$t missing"
@@ -675,6 +471,20 @@ doctor() {
   # Debian/Ubuntu ship bat as `batcat` and fd as `fdfind`; count either as present.
   have bat && dg "bat" || { have batcat && dg "bat (batcat)" || dn "bat missing"; }
   have fd  && dg "fd"  || { have fdfind && dg "fd (fdfind)"  || dn "fd missing"; }
+  local fn repo tbin old
+  while read -r fn repo tbin; do
+    release_skipped "$fn" && continue
+    old="$(release_outdated "$repo" "$tbin")" && dn "$tbin ${old% *} is older than its pin ${old#* } — re-run ./install.sh"
+  done <<<"$RELEASE_TOOLS"
+  if have tmux; then   # resurrect/continuum: session persistence (cloned by install, or vendored for --offline)
+    local tp
+    for tp in $TMUX_PLUGINS; do
+      if [ -d "$HOME/.tmux/plugins/${tp#*/}" ]; then dg "tmux plugin ${tp#*/}"
+      elif [ "$MINIMAL" -eq 1 ]; then do_ "tmux plugin ${tp#*/} not installed (optional: --minimal)"
+      elif [ "$OFFLINE" -eq 1 ]; then do_ "tmux plugin ${tp#*/} not installed (--offline: bring it with scripts/vendor-plugins.sh)"
+      else dn "tmux plugin ${tp#*/} missing (re-run ./install.sh)"; fi
+    done
+  fi
   # installs before 0.2.0 imported shell history into atuin without pruning secret-looking lines
   if [ "$MINIMAL" -eq 0 ] && have atuin && atuin_db >/dev/null; then
     if [ -f "$LOGDIR/atuin-pruned" ]; then dg "atuin history pruned of secret-looking lines"
@@ -687,11 +497,11 @@ doctor() {
     local nst; nst="$(mktemp -d)"
     dg "nvim ($(XDG_STATE_HOME="$nst" nvim --version 2>/dev/null | sed -n 1p))"
     rm -rf "$nst"
-  elif [ "$NO_NVIM" -eq 1 ]; then do_ "nvim not installed (optional: --no-nvim)"
+  elif [ $(( MINIMAL | NO_NVIM )) -ne 0 ]; then do_ "nvim not installed (optional: --no-nvim / --minimal)"
   else dn "nvim missing"; fi
   if ts_recent; then dg "tree-sitter CLI $(ts_version)"
   elif have tree-sitter; then dn "tree-sitter CLI $(ts_version) is older than 0.26.1 (nvim-treesitter can't build parsers) — re-run ./install.sh"
-  elif [ "$NO_NVIM" -eq 1 ]; then do_ "tree-sitter CLI not installed (optional: --no-nvim)"
+  elif [ $(( MINIMAL | NO_NVIM )) -ne 0 ]; then do_ "tree-sitter CLI not installed (optional: --no-nvim / --minimal)"
   else dn "tree-sitter CLI missing (nvim can't build parsers)"; fi
   have_ghostty && dg "ghostty" || do_ "ghostty not installed (optional; expected on servers)"
   have alacritty && dg "alacritty" || do_ "alacritty not installed (optional; config still linked if you use it)"
@@ -706,6 +516,12 @@ doctor() {
   else dlink "$HOME/.zshrc" "zsh/.zshrc"; fi
   dlink "$cfg/starship.toml"                "starship/starship.toml"
   dlink_opt "$MINIMAL" "--minimal" "$cfg/tmux/tmux.conf"               "tmux/tmux.conf"
+  if [ "$MINIMAL" -eq 0 ] && have tmux; then
+    if tmux_too_old; then dlink "$HOME/.tmux.conf" "tmux/tmux.conf"   # the only file an old tmux reads
+    elif [ "$(tmux_home_conf)" = foreign ]; then
+      dn "$HOME/.tmux.conf exists and tmux reads it first — the linked tmux.conf is ignored (move it aside)"
+    fi
+  fi
   dlink_opt "$MINIMAL" "--minimal" "$HOME/.local/bin/tmux-sessionizer" "scripts/tmux-sessionizer.sh"
   dlink_opt "$MINIMAL" "--minimal" "$HOME/.local/bin/nas-sync"         "scripts/nas-sync.sh"
   dlink_opt $(( MINIMAL | NO_GHOSTTY ))   "--no-ghostty / --server"   "$cfg/ghostty/config"           "ghostty/config"
@@ -726,9 +542,20 @@ doctor() {
   elif [ "$NO_FONT" -eq 1 ]; then do_ "JetBrainsMono Nerd Font not installed (optional: --no-font / --server)"
   else dn "JetBrainsMono Nerd Font not found (set your terminal font, or re-run without --no-font)"
   fi
-  if grep -qxF "$REPO_DIR/git/delta.gitconfig" < <(git config --global --get-all include.path 2>/dev/null); then
+  if has_delta_include; then
     dg "git-delta include active"
+  elif [ "$MINIMAL" -eq 1 ] && ! have delta; then do_ "git-delta include not set (optional: --minimal)"
   else dn "git-delta include not set (delta not installed, or install not run)"; fi
+
+  if [ "$IS_WSL" -eq 1 ]; then
+    local wtd
+    if ! wtd="$(wsl_fragment_dir)"; then do_ "Windows Terminal fragment: can't reach the Windows side (cmd.exe/wslpath) to check"
+    elif [ ! -f "$wtd/console.json" ]; then
+      if [ "$MINIMAL" -eq 1 ]; then do_ "Windows Terminal fragment not installed (optional: --minimal)"
+      else dn "Windows Terminal fragment not installed (run ./install.sh)"; fi
+    elif cmp -s "$wtd/console.json" "$REPO_DIR/windows-terminal/console.json"; then dg "Windows Terminal fragment installed"
+    else dn "Windows Terminal fragment differs from the repo (re-run ./install.sh to refresh it)"; fi
+  fi
 
   dh "Local overrides"
   if [ -f "$HOME/.zshrc.local" ]; then
@@ -760,10 +587,16 @@ fi
 # Back up whatever is there BEFORE touching anything (real runs only).
 snapshot
 
-if [ "$PM" = apt ]; then
-  # shellcheck disable=SC2086  # $SUDO may be empty
-  if dry; then info "[dry-run] apt-get update"; else logged $SUDO apt-get update -y || true; fi
-fi
+# Refresh the package index once. Arch has no safe "index only" refresh — `-Sy` then `-S` is a partial
+# upgrade, which breaks systems — so it gets ONE full `-Syu` here and plain `-S --needed` per package
+# (it used to run `-Syu` on every package: ~20 full upgrades a run).
+# shellcheck disable=SC2086  # $SUDO may be empty
+case "$PM" in
+  apt)    if dry; then info "[dry-run] apt-get update"; else logged $SUDO apt-get update -y || true; fi ;;
+  pacman) if dry; then info "[dry-run] pacman -Syu (one full upgrade, so later installs aren't partial upgrades)"
+          else info "Syncing and upgrading Arch packages once (pacman -Syu)…"
+               logged $SUDO pacman -Syu --noconfirm || warn "pacman -Syu failed — package installs may fail"; fi ;;
+esac
 
 # --- core ---
 info "Installing core packages…"
@@ -871,21 +704,18 @@ if [ "$MINIMAL" -eq 0 ]; then
   fi
   # tmux — persistent terminal sessions (essential over SSH)
   have tmux || { info "Installing tmux…"; pkg_install tmux || warn "tmux failed"; }
-  # tmux plugins: tpm + resurrect + continuum (session persistence across reboots)
+  # tmux plugins: tpm + resurrect + continuum (session persistence across reboots), each at its pins.lock
+  # commit and checked against it; a re-run moves an existing clone to a pin that changed
   if have tmux && [ "$OFFLINE" -eq 0 ]; then
-    for tp in tmux-plugins/tpm tmux-plugins/tmux-resurrect tmux-plugins/tmux-continuum; do
-      dest="$HOME/.tmux/plugins/${tp#*/}"
-      if [ -d "$dest" ]; then :
-      elif dry; then info "[dry-run] clone tmux plugin ${tp#*/}"
-      else info "Cloning tmux plugin ${tp#*/}…"
-        if git clone --depth 1 "https://github.com/$tp" "$dest" >/dev/null 2>&1; then
-          # a --depth 1 clone holds only the tip: fetch the pinned commit (pins.lock) and check it out
-          pin="$(pin_of tmux "$tp")"
-          if [ -n "$pin" ] && ! { git -C "$dest" fetch -q --depth 1 origin "$pin" 2>/dev/null \
-                                  && git -C "$dest" checkout -q FETCH_HEAD 2>/dev/null; }; then
-            warn "tmux plugin ${tp#*/}: pinned commit ${pin:0:12} not fetchable — left at the branch tip"
-          fi
-        else warn "tmux plugin ${tp#*/} clone failed"; fi
+    for tp in $TMUX_PLUGINS; do
+      dest="$HOME/.tmux/plugins/${tp#*/}"; pin="$(pin_of tmux "$tp")"
+      if [ -d "$dest" ]; then
+        # nothing to do without a pin, on a copy that isn't a git clone, or when already there
+        [ -n "$pin" ] && [ -d "$dest/.git" ] && [ "$(git -C "$dest" rev-parse HEAD 2>/dev/null)" != "$pin" ] || continue
+      fi
+      if dry; then info "[dry-run] tmux plugin ${tp#*/} @ ${pin:-latest}"
+      else info "tmux plugin ${tp#*/} @ ${pin:-latest}…"
+        tmux_plugin_sync "$tp" "$pin" "$dest" >/dev/null 2>&1 || warn "tmux plugin ${tp#*/}: could not fetch ${pin:-the branch tip}"
       fi
     done
   fi
@@ -965,42 +795,32 @@ if [ "$MINIMAL" -eq 0 ] && ! have eza; then
   pkg_install eza || warn "eza not in your repos — see https://github.com/eza-community/eza"
 fi
 
-# --- starship / zoxide — a signed distro/brew package first, else the SHA256-verified release
-#     into ~/.local/bin. The projects' piped installers remain only for a CPU with no release
-#     asset (helper rc 2), labelled as such.  https://starship.rs · https://github.com/ajeetdsouza/zoxide
+# --- starship / zoxide — prefer a signed distro/brew package; else the project's GitHub release,
+#     SHA256-verified like every other download (no piped installers).  https://starship.rs
 if ! have starship; then
   info "Installing starship…"
-  pkg_install starship || {
-    if [ "$OFFLINE" -eq 1 ]; then
-      warn "offline: install starship from your mirror"
-    else
-      rc=0; install_starship_release || rc=$?
-      if [ "$rc" -eq 2 ]; then
-        warn "starship: no release build for $(uname -m) — using the official installer (curl | sh)"
-        mkdir -p "$HOME/.local/bin"   # the installer refuses a --bin-dir that does not exist yet
-        curl -fsSL https://starship.rs/install.sh | sh -s -- -y -b "$HOME/.local/bin" \
-          || warn "starship install failed"
-      elif [ "$rc" -ne 0 ]; then warn "starship install failed — see https://starship.rs"
-      fi
-    fi
-  }
+  if pkg_install starship; then :
+  elif [ "$OFFLINE" -eq 1 ]; then warn "offline: install starship from your mirror"
+  else install_starship_release || warn "starship install failed — see https://github.com/starship/starship/releases"
+  fi
 fi
-
+# https://github.com/ajeetdsouza/zoxide
 if ! have zoxide; then
   info "Installing zoxide…"
-  pkg_install zoxide || {
-    if [ "$OFFLINE" -eq 1 ]; then
-      warn "offline: install zoxide from your mirror"
-    else
-      rc=0; install_zoxide_release || rc=$?
-      if [ "$rc" -eq 2 ]; then
-        warn "zoxide: no release build for $(uname -m) — using the official installer (curl | sh)"
-        curl -fsSL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh \
-          || warn "zoxide install failed"
-      elif [ "$rc" -ne 0 ]; then warn "zoxide install failed — see https://github.com/ajeetdsouza/zoxide"
-      fi
-    fi
-  }
+  if pkg_install zoxide; then :
+  elif [ "$OFFLINE" -eq 1 ]; then warn "offline: install zoxide from your mirror"
+  else install_zoxide_release || warn "zoxide install failed — see https://github.com/ajeetdsouza/zoxide/releases"
+  fi
+fi
+
+# --- release binaries already in ~/.local/bin: bring the ones older than their pin up to it ---
+if [ "$OFFLINE" -eq 0 ]; then
+  while read -r fn repo tbin; do
+    release_skipped "$fn" && continue
+    old="$(release_outdated "$repo" "$tbin")" || continue
+    info "Updating $tbin ${old% *} → ${old#* } (pins.lock)…"
+    "install_${fn}_release" </dev/null || warn "$tbin update failed — still at ${old% *}"
+  done <<<"$RELEASE_TOOLS"
 fi
 
 # --- Nerd Font — https://github.com/ryanoasis/nerd-fonts ---
@@ -1014,30 +834,14 @@ if [ "$NO_FONT" -eq 0 ]; then
       || warn "font cask failed; rerun with --no-font to skip"
   else
     info "Installing JetBrainsMono Nerd Font…"
-    FONT_DIR="$HOME/.local/share/fonts/JetBrainsMonoNerd"
-    mkdir -p "$FONT_DIR"; tmp="$(mktemp -d)"
-    nf_tag="$(pin_of release ryanoasis/nerd-fonts)"
-    if [ -n "$nf_tag" ]; then nf="https://github.com/ryanoasis/nerd-fonts/releases/download/$nf_tag"
-    else nf="https://github.com/ryanoasis/nerd-fonts/releases/latest/download"; fi
-    if curl -sSfL -o "$tmp/JBM.zip" \
-        "$nf/JetBrainsMono.zip"; then
-      # nerd-fonts publishes SHA-256.txt per release — verify like the other downloads
-      want=""; got="$(sha256_of "$tmp/JBM.zip")"
-      if curl -sSfL -o "$tmp/SHA-256.txt" \
-          "$nf/SHA-256.txt"; then
-        want="$(grep -E 'JetBrainsMono\.zip$' "$tmp/SHA-256.txt" | awk '{print $1}' | head -1)"
-      fi
-      if [ -z "$want" ]; then
-        warn "no checksum available for JetBrainsMono.zip — refusing to install (rerun, or --no-font)"
-      elif [ "$want" != "$got" ]; then
-        warn "Nerd Font checksum mismatch — refusing to install (rerun, or --no-font)"
-      else
-        unzip -oq "$tmp/JBM.zip" -d "$FONT_DIR"
-        fc-cache -f >/dev/null 2>&1 || true
-        ok "Font installed — set your terminal font to 'JetBrainsMono Nerd Font'."
-      fi
+    tmp="$(mktemp -d)"
+    if gh_release_fetch "Nerd Font" ryanoasis/nerd-fonts JetBrainsMono.zip "$tmp/JBM.zip" SHA-256.txt; then
+      FONT_DIR="$HOME/.local/share/fonts/JetBrainsMonoNerd"; mkdir -p "$FONT_DIR"
+      unzip -oq "$tmp/JBM.zip" -d "$FONT_DIR"
+      fc-cache -f >/dev/null 2>&1 || true
+      ok "Font installed — set your terminal font to 'JetBrainsMono Nerd Font'."
     else
-      warn "font download failed; rerun with --no-font to skip"
+      warn "Nerd Font not installed; rerun, or --no-font to skip"
     fi
     rm -rf "$tmp"
   fi
@@ -1088,8 +892,17 @@ link "$REPO_DIR/starship/starship.toml"  "$CFG/starship.toml"
 
 # lazygit config (symlink the file only, so lazygit's own state.yml stays local)
 [ "$MINIMAL" -eq 0 ] && link "$REPO_DIR/lazygit/config.yml" "$CFG/lazygit/config.yml"
-# tmux config
-[ "$MINIMAL" -eq 0 ] && link "$REPO_DIR/tmux/tmux.conf" "$CFG/tmux/tmux.conf"
+# tmux config. tmux >= 3.1 reads it from $CFG/tmux; older tmux reads only ~/.tmux.conf, so link that too.
+# On a new tmux an existing ~/.tmux.conf is left alone but reported: tmux reads it first, ignoring ours.
+if [ "$MINIMAL" -eq 0 ]; then
+  link "$REPO_DIR/tmux/tmux.conf" "$CFG/tmux/tmux.conf"
+  if have tmux && tmux_too_old; then
+    info "tmux $(tmux -V | awk '{print $2}') predates ~/.config/tmux support — also linking ~/.tmux.conf"
+    link "$REPO_DIR/tmux/tmux.conf" "$HOME/.tmux.conf"
+  elif [ "$(tmux_home_conf)" = foreign ]; then
+    warn "$HOME/.tmux.conf exists and tmux reads it before $CFG/tmux/tmux.conf — move it aside to use this config"
+  fi
+fi
 # tmux-sessionizer helper on PATH (bound to prefix+f in tmux.conf)
 [ "$MINIMAL" -eq 0 ] && { dry || mkdir -p "$HOME/.local/bin"; \
   link "$REPO_DIR/scripts/tmux-sessionizer.sh" "$HOME/.local/bin/tmux-sessionizer"; }
@@ -1183,7 +996,7 @@ fi
 #     existing ~/.gitconfig keys are untouched; drop the include to undo) ---
 if have delta; then
   frag="$REPO_DIR/git/delta.gitconfig"
-  if grep -qxF "$frag" < <(git config --global --get-all include.path 2>/dev/null); then
+  if has_delta_include; then
     ok "git-delta include already active"
   elif dry; then
     info "[dry-run] add git-delta include to ~/.gitconfig"

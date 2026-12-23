@@ -151,7 +151,7 @@ already zsh, so it isn't changed; the font is installed via `brew --cask`.
 | `--no-kitty` | don't link the [kitty](https://sw.kovidgoyal.net/kitty/) terminal config |
 | `--no-font` | skip the Nerd Font download |
 | `--no-chsh` | don't change your default login shell |
-| `-y`, `--yes` | non-interactive |
+| `-y`, `--yes` | accepted for scripts — the run asks nothing itself (sudo/chsh/brew may still want a password; add `--no-chsh` unattended) |
 
 </details>
 
@@ -741,18 +741,21 @@ replace — plus `~/.gitconfig` and `~/.zshenv` — into **one dated folder**:
 *through* it), then copy your original back.
 
 ```bash
-b=$(ls -1dt ~/backup/zsh/*/ | head -1)   # newest backup
+b=$(command ls -1d ~/backup/zsh/*/.zshrc | tail -1); b=${b%/.zshrc}   # newest backup holding a .zshrc
 ls -la "$b"                                                 # see what's saved
 rm -f ~/.zshrc && cp -a "$b/.zshrc" ~/.zshrc               # restore just this one
 exec zsh
 ```
+
+Every run also backs up `~/.gitconfig`, so the newest folder often holds only that; the
+command above picks the newest one with a `.zshrc`.
 
 **Restoring — everything:** uninstall first (that removes all the symlinks), then copy
 the whole backup back over the now-empty paths.
 
 ```bash
 ./uninstall.sh
-cp -a "$b/." ~/
+cp -a "${b:?no backup found}/." ~/      # stops if $b is empty, instead of copying /
 exec zsh
 ```
 
@@ -804,9 +807,10 @@ cd ~/code/console && git pull && exec zsh   # add ./install.sh if a new tool was
 
 | Update | Command |
 | ------ | ------- |
-| pinned versions (zinit, zsh/tmux plugins, release-binary tools) | `scripts/update-pins.sh`, let CI pass, commit `pins.lock`; then on each machine `git pull && zinit update --all` |
+| pinned versions (zinit, zsh/tmux plugins, release-binary tools) | `scripts/update-pins.sh`, let CI pass, commit `pins.lock`; then on each machine `git pull && ./install.sh && zinit update --all` |
+| release-binary tools in `~/.local/bin` · tmux plugins | `./install.sh` (moves each one to its `pins.lock` version; never downgrades a tool) |
 | zsh plugins | `zinit update --all` (moves each plugin to its `pins.lock` commit) |
-| tmux plugins | inside tmux: `prefix U` (follows the branch tips, leaving the pins) |
+| tmux plugins | inside tmux: `prefix U` (follows the branch tips; the next `./install.sh` returns them to the pins) |
 | LazyVim plugins | open `nvim` → `:Lazy update` (then commit `nvim/lazy-lock.json`) |
 | CLI tools | your package manager (`apt upgrade`, `brew upgrade`, …) |
 | tldr pages | `tldr --update` |
@@ -829,7 +833,7 @@ Built to run on servers and privileged boxes — full details in
 | **Secrets in history** | leading-space commands aren't saved (`HIST_IGNORE_SPACE`) |
 | **Secrets in the repo** | machine config lives in git-ignored `~/.zshrc.local` |
 | **Completion injection** | `compinit -i` keeps the security check, skips insecure dirs (never `-C`) |
-| **Supply chain** | packages first; `curl \| sh` only a labelled fallback; every release download (lazygit, neovim, carapace, fabric, atuin, sesh, superfile, tree-sitter, the Nerd Font) **SHA256-verified** |
+| **Supply chain** | packages first; no piped installers; every release download (lazygit, neovim, carapace, fabric, atuin, sesh, superfile, tree-sitter, the Nerd Font) **SHA256-verified** |
 | **Reproducibility** | [`pins.lock`](pins.lock) (every release tag + plugin commit fetched from GitHub), `nvim/lazy-lock.json`, `--offline`, `scripts/vendor-plugins.sh` |
 | **Auditability** | every run logs to `~/.local/state/console/install-<ts>.log` |
 | **Reversibility** | one dated pre-change backup + `./uninstall.sh` |
@@ -839,8 +843,8 @@ Built to run on servers and privileged boxes — full details in
 </details>
 
 > [!CAUTION]
-> On air-gapped hosts, `./install.sh --offline` skips every fetch — pre-seed the
-> plugins with [`scripts/vendor-plugins.sh`](scripts/vendor-plugins.sh) first.
+> On air-gapped hosts, `./install.sh --offline` skips every fetch — pre-seed the zsh
+> and tmux plugins with [`scripts/vendor-plugins.sh`](scripts/vendor-plugins.sh) first.
 
 ---
 

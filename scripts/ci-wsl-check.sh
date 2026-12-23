@@ -65,4 +65,7 @@ TERM=xterm-256color zsh -ic '
   winhome; [[ $PWD == /mnt/c/Users/ci ]] || { echo "::error::wsl: winhome went to $PWD"; exit 1; }
 ' 2>/dev/null </dev/null || fail "WSL-only zsh helpers"
 ok "WSL-only helpers (winhome, pbcopy) defined in zsh"
+./uninstall.sh >/dev/null || fail "uninstall.sh exited non-zero"
+[ ! -e "$frag" ] || fail "uninstall left the Windows Terminal fragment"
+ok "uninstall removed the Windows Terminal fragment"
 echo "wsl OK"

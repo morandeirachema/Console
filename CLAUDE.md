@@ -110,10 +110,15 @@ Each shot is a `shot_<name>` spec in the script; only `doctor` and `dry-run` hav
 another shot needs regenerating, never paste a terminal screenshot.
 Tools that are often absent from distro repos (lazygit, neovim, atuin, sesh, superfile, carapace, fabric, starship,
 zoxide, tree-sitter, fzf) have
-`install_*_release` helpers that fetch the right arch tarball from GitHub into `~/.local/bin` and verify its
-SHA256 against the release's checksum file, or — when a project publishes none (tree-sitter, neovim) — against
-GitHub's per-asset digest via `gh_asset_digest`; download by the tag from the same API response. Follow that
-pattern for similar tools, and add the helper to `scripts/ci-checksum-check.sh`.
+a few-line `install_*_release` wrapper around one shared `gh_release_install`/`gh_release_fetch`: it picks the
+asset for this OS/arch (`rel_os`/`rel_arch`), downloads the `pins.lock` tag, verifies it against GitHub's
+per-asset SHA256 `digest` (else the project's checksum file) and installs into `~/.local/bin`. A new tool is one
+wrapper, a `RELEASE_TOOLS` line (re-runs update from it) and a row in `scripts/ci-checksum-check.sh` — never a
+hand-rolled download, and never a piped installer. Keep each wrapper's closing `}` on its own line (the CI test
+extracts functions with `sed`). Bash 3.2 compatible (macOS `/bin/bash`): no `${x^^}`, `mapfile`, assoc arrays.
+**tmux**: the config must stay tmux-2.7-safe; install.sh also links `~/.tmux.conf` when tmux < 3.1 (that's the
+only file old tmux reads). The plugins are listed in `TMUX_PLUGINS` (install.sh), their commits in `pins.lock`.
+**Arch**: one `pacman -Syu` per run, then `pacman -S --needed` per package — never `-Sy`.
 
 **`pins.lock` pins everything fetched from GitHub** (release tags for the `install_*_release` tools and the Nerd
 Font; commits for zinit, the zsh plugins and the tmux plugins). install.sh reads it through `pin_of`/`release_api`,
@@ -144,7 +149,8 @@ whole dir) so lazygit's runtime `state.yml` stays local and out of the repo.
 - **Production/security posture (see `ROADMAP.md`).** This is used on servers and privileged boxes, so keep
   these invariants when editing: `compinit` runs with `-i` (never `-C` — `-C` skips the insecure-fpath
   check); `~/.zshrc.local` is sourced only when `-O` (owned by the user); prefer `pkg_install` over
-  `curl | sh` (piped installers are a labelled fallback only); the prompt's `username`/`hostname` (SSH/root)
+  `curl | sh` (there are none left — unpackaged tools come from verified GitHub releases); the prompt's
+  `username`/`hostname` (SSH/root)
   and `kubernetes`/`aws` segments are safety features — don't remove them. `--server` skips the font and every
   terminal config on headless hosts; WSL (detected via `/proc/version`) does the same automatically and installs
   `windows-terminal/console.json` as a Windows Terminal fragment instead.

@@ -68,7 +68,10 @@ else bad "tmux missing"; fi
 [ "$ec" -le 1 ] && ok "sesh-picker runs cleanly without a TTY (exit $ec)" || bad "sesh-picker crashed (exit $ec)"
 
 # --- uninstall twice: idempotent, include removed ---
-./uninstall.sh >/dev/null 2>&1 || bad "uninstall failed"
+uout="$(./uninstall.sh 2>&1)" || bad "uninstall failed"
+# two runs made two backups and only the first holds the .zshrc: the hint must name that one
+hint="$(sed -n 's/.*newest: //p' <<<"$uout")"
+[ -n "$hint" ] && [ -e "$hint/.zshrc" ] && ok "uninstall's restore hint names a backup with a .zshrc" || bad "uninstall's restore hint is wrong: ${hint:-none}"
 ./uninstall.sh >/dev/null 2>&1 && ok "uninstall is idempotent (second run exits 0)" || bad "second uninstall failed"
 grep -q delta.gitconfig < <(git config --global --get-all include.path 2>/dev/null) && bad "git-delta include still present" || ok "git-delta include removed"
 bash scripts/ci-uninstall-check.sh "$name" >/dev/null || bad "ci-uninstall-check failed after uninstall"

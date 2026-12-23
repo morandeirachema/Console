@@ -97,7 +97,7 @@ sh bootstrap.sh         # accepts every install.sh flag, e.g. sh bootstrap.sh --
 | `--no-alacritty` · `--no-kitty` | don't link those terminal presets |
 | `--no-font` | skip the Nerd Font download |
 | `--no-chsh` | leave the login shell alone |
-| `-y` / `--yes` | non-interactive |
+| `-y` / `--yes` | accepted for scripts — the run asks nothing itself (sudo/chsh/brew may still want a password; add `--no-chsh` unattended) |
 
 ![`./install.sh --doctor` on a healthy machine](docs/screenshots/doctor.png)
 
@@ -578,10 +578,10 @@ about to replace, plus `~/.gitconfig` and `~/.zshenv`, into `~/backup/zsh/<times
 ### 11.2 Restore one file or everything
 
 ```bash
-b=$(ls -1dt ~/backup/zsh/*/ | head -1)      # newest backup
+b=$(command ls -1d ~/backup/zsh/*/.zshrc | tail -1); b=${b%/.zshrc}   # newest backup holding a .zshrc
 ls -la "$b"
 rm -f ~/.zshrc && cp -a "$b/.zshrc" ~/.zshrc  # one file: unlink first, then copy
-./uninstall.sh && cp -a "$b/." ~/             # everything
+./uninstall.sh && cp -a "${b:?no backup found}/." ~/   # everything (stops if $b is empty)
 exec zsh
 ```
 
@@ -641,15 +641,16 @@ prompt tweaks in `starship/starship.toml`. Those are repo files, so they travel 
 
 ```bash
 cd ~/code/console && git pull && exec zsh      # the configs are symlinks: that is the update
-./install.sh                                    # only needed when a new tool was added
+./install.sh                                    # when a tool was added or pins.lock changed
 ```
 
 | What | Command |
 | ---- | ------- |
-| pinned versions (`pins.lock`) | `scripts/update-pins.sh`, let CI pass, commit; then `git pull && zinit update --all` |
+| pinned versions (`pins.lock`) | `scripts/update-pins.sh`, let CI pass, commit; then `git pull && ./install.sh && zinit update --all` |
+| release binaries in `~/.local/bin` | `./install.sh` (up to their `pins.lock` version, never down) |
 | zsh plugins | `zinit update --all` (to their `pins.lock` commits) |
 | LazyVim plugins | `nvim` → `:Lazy update`, then commit `nvim/lazy-lock.json` |
-| tmux plugins | inside tmux: `prefix U` (branch tips, past the pins) |
+| tmux plugins | inside tmux: `prefix U` (branch tips; the next `./install.sh` returns them to the pins) |
 | CLI tools | `brew upgrade` / `apt upgrade` / `dnf upgrade` / `pacman -Syu` |
 | tldr pages | `tldr --update` |
 | check the result | `./install.sh --doctor` |

@@ -44,9 +44,9 @@ less safe. See [`ROADMAP.md`](ROADMAP.md) for what's still planned.
 
 ## Supply chain
 
-- Tools install from your **distro/Homebrew package manager first**, else from a SHA256-verified
-  GitHub release; starship's and zoxide's piped `curl | sh` installers remain only for a CPU with
-  no release build (neither x86-64 nor arm64), and say so when used.
+- Tools install from your **distro/Homebrew package manager first**; when a tool isn't packaged,
+  its GitHub release binary is the fallback (verified, below). There are no piped `curl | sh`
+  installers left — starship and zoxide used to fall back to theirs.
 - **`bootstrap.sh` is download-then-run, never `curl | sh`.** It exists only to
   install `git` on a box that has none (you cannot clone this repo without it), and
   it does that through your package manager like everything else. The README tells
@@ -54,26 +54,29 @@ less safe. See [`ROADMAP.md`](ROADMAP.md) for what's still planned.
   own front door. It refuses to overwrite a non-git directory, and `--dry-run`
   prints every step without touching the disk.
 - **Release binaries are checksum-verified and fail closed**: lazygit, neovim, carapace,
-  fabric, atuin, sesh, superfile, the tree-sitter CLI and the Nerd Font zip are SHA256-checked
-  against their published checksums and refused on mismatch — and also refused when the
-  checksum file cannot be fetched or does not list the asset (no silent "unverified" path).
-  CI unit-tests the refusal offline (`scripts/ci-checksum-check.sh`). Version lookups hit the GitHub API and use `GITHUB_TOKEN`/`GH_TOKEN`
+  fabric, atuin, sesh, superfile, fzf, starship, zoxide, the tree-sitter CLI and the Nerd Font zip
+  all go through one function (`gh_release_fetch`). The SHA256 is the one GitHub records for the
+  release asset (the API's per-asset `digest`); a release without one falls back to the project's
+  own checksum file. No hash, a mismatch, or a failed fetch → refused, nothing installed (no silent
+  "unverified" path). CI unit-tests both the refusals and a good install offline
+  (`scripts/ci-checksum-check.sh`). Version lookups hit the GitHub API and use `GITHUB_TOKEN`/`GH_TOKEN`
   when set (only to lift the anonymous rate limit; the token is never sent to the
   download CDN).
+- **Release binaries get updates.** No package manager updates them, so each `./install.sh` run moves the
+  ones in `~/.local/bin` that are older than their `pins.lock` tag up to it; `--doctor` reports them.
 - **Everything fetched from GitHub is pinned** in `pins.lock`: release tags for the downloaded tools
   and the Nerd Font, exact commits for zinit, the zsh plugins and the tmux plugins (and
   `nvim/lazy-lock.json` for LazyVim). A pinned commit is fetched explicitly into the shallow clone; one
   that cannot be fetched is reported, not ignored. `ZINIT_PIN` in `~/.zshenv` still overrides zinit's
   pin; `CONSOLE_PINS=latest` opts out. CI tests the pins on every push and upstream `latest` weekly.
-  The zinit *plugins*, tpm and its plugins still track their default branches — pinning them
-  is on the roadmap.
-- **Arch note:** `pkg_install` runs `pacman -Syu --needed`, i.e. a full system upgrade
-  alongside the requested packages, because `-Sy` + `-S` partial upgrades are unsupported on Arch.
+- **Arch note:** a run starts with one `pacman -Syu` (a full system upgrade — `-Sy` + `-S` partial
+  upgrades are unsupported on Arch), then installs each package with `pacman -S --needed`.
 - **Air-gapped:** run `./install.sh --offline` to skip every internet fetch
   (packages then come from your internal mirror). The remaining network steps: install.sh
   (without `--offline`) has lazy.nvim clone LazyVim + plugins at the `lazy-lock.json` commits, and
   zinit clones itself + plugins on the first shell; with `--offline` the LazyVim clone moves to the
-  first `nvim` launch (lazy's update checker also polls GitHub periodically). Pre-seed `~/.local/share/zinit` (`scripts/vendor-plugins.sh`)
+  first `nvim` launch (lazy's update checker also polls GitHub periodically). Pre-seed
+  `~/.local/share/zinit` and `~/.tmux/plugins` (`scripts/vendor-plugins.sh`)
   and `~/.local/share/nvim` on locked-down hosts, or keep nvim off them (`--no-nvim`).
 - **CI** checks out with `persist-credentials: false` and pins actions by commit SHA, so the
   read-only token never lands in the `.git/config` that is bind-mounted into the test containers.

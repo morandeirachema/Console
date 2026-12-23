@@ -20,6 +20,7 @@ for p in \
   "$cfg/zsh/.zshrc" \
   "$cfg/starship.toml" \
   "$cfg/tmux/tmux.conf" \
+  "$HOME/.tmux.conf" \
   "$HOME/.local/bin/tmux-sessionizer" \
   "$HOME/.local/bin/nas-sync" \
   "$cfg/ghostty/config" \
@@ -36,6 +37,16 @@ for p in \
   if [ -L "$p" ] || [ -e "$p" ]; then bad "still present after uninstall: $p"
   else ok "removed: ${p#"$HOME"/}"; fi
 done
+
+# The list above only covers the links someone remembered to add to it. This one doesn't depend on
+# any list: after uninstall, no symlink anywhere under $HOME may still point into this repo.
+repo="$(pwd)"; repo_p="$(pwd -P)"
+left="$(find "$HOME" -xdev -type l 2>/dev/null | while IFS= read -r l; do
+          t="$(readlink "$l")"
+          case "$t" in "$repo"/*|"$repo"|"$repo_p"/*|"$repo_p") printf '%s -> %s\n' "$l" "$t" ;; esac
+        done)"
+if [ -z "$left" ]; then ok "no symlink under \$HOME points into the repo"
+else bad "symlinks into the repo left after uninstall (add them to uninstall.sh):"; printf '      %s\n' "$left"; fi
 
 if [ "$fail" -eq 0 ]; then
   echo "uninstall clean on $name"; exit 0

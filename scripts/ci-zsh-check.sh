@@ -45,6 +45,10 @@ zsh -ic '
   }
   bindkey | grep -q "\"^T\" fzf-file-widget"  || bind_fail "Ctrl-T is not fzf-file-widget"
   bindkey | grep -q "\"^I\" fzf-tab-complete" || bind_fail "Tab is not fzf-tab-complete"
+  # Up must reach history-substring-search in both cursor modes (application mode sends terminfo kcuu1)
+  bindkey | grep -qF "\"^[[A\" history-substring-search-up" || bind_fail "Up (^[[A) is not history-substring-search-up"
+  [[ -z ${terminfo[kcuu1]} ]] || bindkey | grep -qF "\"${(V)terminfo[kcuu1]}\" history-substring-search-up" \
+    || bind_fail "Up in application mode (${(V)terminfo[kcuu1]}) is not history-substring-search-up"
   if command -v atuin >/dev/null; then
     bindkey | grep -q "\"^R\" atuin-search" || bind_fail "Ctrl-R is not atuin-search"
   else
