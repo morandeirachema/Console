@@ -344,6 +344,27 @@ jobs:
             bash scripts/ci-nvim-check.sh
           '
 
+  # Every other image ships tmux >= 3.1. RHEL 8 and its rebuilds ship 2.7, which only reads
+  # ~/.tmux.conf and rejects newer syntax, so this is the one job that runs the config on an old tmux.
+  old-tmux:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false   # the checkout is bind-mounted into containers that run the PR's own scripts
+      - name: tmux 2.7 on AlmaLinux 8
+        env:
+          GITHUB_TOKEN: ${{ github.token }}   # authenticated API calls → no rate limit
+        run: |
+          # LC_ALL: tmux 2.7 refuses to start without a UTF-8 locale, and the image sets none
+          docker run --rm -e GITHUB_TOKEN -e CONSOLE_PINS -e LC_ALL=C.UTF-8 -v "$PWD:/repo" -w /repo almalinux:8 bash -ec '
+            dnf install -y sudo git curl zsh
+            ./install.sh --no-nvim --no-font --no-chsh -y
+            bash scripts/ci-old-tmux-check.sh almalinux8
+          '
+
   # GitHub has no WSL runner: fake /proc/version and the Windows interop binaries inside a container
   # (see the script) so the WSL branch of install.sh and aliases.zsh runs for real.
   wsl:

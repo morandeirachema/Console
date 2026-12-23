@@ -205,9 +205,10 @@ Closed every item of the 2026-11 audit's *Open gaps*; the new CI legs found thre
   pinned); Debian/Ubuntu's tree-sitter 0.20.x counted as installed though nvim-treesitter needs
   >= 0.26.1. Shellcheck is pinned to v0.12.0, whose SC2337 found five `cmd | grep -q` pipefail races.
 - **Hardening found on the way** — starship and zoxide install from SHA256-verified releases instead
-  of `curl | sh` (kept only for a CPU with no release build); openSUSE's minimal image lacked `find`
-  and `awk`, so release helpers (superfile) failed there — install.sh now installs whichever base tool
-  is missing; Fedora dropped `tealdeer`, so its `tldr` package is the fallback.
+  of `curl | sh` (the last piped fallback, for a CPU with no release build, went in 0.2.3 and is now a
+  warning); openSUSE's minimal image lacked `find` and `awk`, so release helpers (superfile) failed
+  there — install.sh now installs whichever base tool is missing; Fedora dropped `tealdeer`, so its
+  `tldr` package is the fallback.
 - **Repo hygiene** — MIT LICENSE; the first tag and release (`0.1.1`); Dependabot for the SHA-pinned
   actions, with markdownlint moved to its SHA-pinned action so it is covered too.
 - Not reachable from CI: a real WSL kernel and Windows Terminal itself (the simulation stops at the

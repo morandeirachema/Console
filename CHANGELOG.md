@@ -4,7 +4,7 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
-## Unreleased
+## 0.2.3 — 2026-12-23
 
 Run `git pull && ./install.sh`, then reload tmux (`prefix r`, or restart it) to get session persistence.
 
@@ -19,6 +19,7 @@ Run `git pull && ./install.sh`, then reload tmux (`prefix r`, or restart it) to 
 - Arch: one `pacman -Syu` per run, then `pacman -S --needed`, instead of a full upgrade per package.
 - `vendor-plugins.sh` also bundles the tmux plugins. `--doctor` also checks tldr, rsync, the tmux plugins and
   the WSL fragment.
+- CI runs the tmux config on a real tmux 2.7 (AlmaLinux 8, the `old-tmux` job).
 
 ### Fixed
 

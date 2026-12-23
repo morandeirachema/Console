@@ -117,7 +117,8 @@ wrapper, a `RELEASE_TOOLS` line (re-runs update from it) and a row in `scripts/c
 hand-rolled download, and never a piped installer. Keep each wrapper's closing `}` on its own line (the CI test
 extracts functions with `sed`). Bash 3.2 compatible (macOS `/bin/bash`): no `${x^^}`, `mapfile`, assoc arrays.
 **tmux**: the config must stay tmux-2.7-safe; install.sh also links `~/.tmux.conf` when tmux < 3.1 (that's the
-only file old tmux reads). The plugins are listed in `TMUX_PLUGINS` (install.sh), their commits in `pins.lock`.
+only file old tmux reads); the `old-tmux` CI job runs it on AlmaLinux 8's 2.7. The
+plugins are listed in `TMUX_PLUGINS` (install.sh), their commits in `pins.lock`.
 **Arch**: one `pacman -Syu` per run, then `pacman -S --needed` per package — never `-Sy`.
 
 **`pins.lock` pins everything fetched from GitHub** (release tags for the `install_*_release` tools and the Nerd
