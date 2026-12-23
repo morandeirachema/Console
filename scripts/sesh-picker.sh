@@ -27,8 +27,11 @@ if ! command -v fzf >/dev/null 2>&1; then
 fi
 # inside tmux without a TTY (run-shell from the keybinding) → a popup: fzf-tmux if present,
 # else re-run ourselves inside display-popup, which hands us a TTY; from a shell → plain fzf.
+# tmux < 3.2 has no popups at all (fzf-tmux -p refuses too) → re-run in a new window instead.
 if [ -n "${TMUX:-}" ] && [ ! -t 0 ]; then
-  if command -v fzf-tmux >/dev/null 2>&1; then
+  if ! grep -q '^display-popup' < <(tmux list-commands 2>/dev/null); then
+    exec tmux new-window -n sesh "$0"
+  elif command -v fzf-tmux >/dev/null 2>&1; then
     # shellcheck disable=SC2054  # the comma is fzf-tmux's own width,height syntax
     fzf=(fzf-tmux -p 80%,70%)
   else

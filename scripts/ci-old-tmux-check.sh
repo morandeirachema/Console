@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # CI helper — tmux < 3.1 (RHEL/Rocky/Alma 8 ship 2.7) reads only ~/.tmux.conf, so install.sh links it
 # there too. Prove it on a real old tmux: the link exists, a server started WITHOUT -f picks the config
-# up, the config has no command that tmux rejects, tpm loads the plugins, and uninstall removes the link.
+# up, the config has no command that tmux rejects, tpm loads the plugins,
+# the prefix+f picker opens (tmux < 3.2 has no popups), and uninstall removes the link.
 # Run from the repo root AFTER a non-minimal ./install.sh; it uninstalls at the end.
 # Usage: scripts/ci-old-tmux-check.sh <distro-name>
 # Only tmux is asserted: many of the other extras are not packaged for EL8 without EPEL.
@@ -40,6 +41,15 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   grep -q resurrect < <(t list-keys 2>/dev/null) && { loaded=1; break; }; sleep 1
 done
 [ "$loaded" -eq 1 ] && ok "tpm loads tmux-resurrect" || bad "tpm did not load tmux-resurrect"
+
+# what prefix+f runs: no popups before tmux 3.2, so the picker must open in a window of its own
+t run-shell "$HOME/.local/bin/sesh-picker" >/dev/null 2>&1
+picker=0; pane=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pane="$(t capture-pane -p -t ci:sesh 2>&1)"
+  grep -q 'sesh>' <<<"$pane" && { picker=1; break; }; sleep 1
+done
+[ "$picker" -eq 1 ] && ok "sesh-picker opens in a window (no popups in tmux $v)" || bad "sesh-picker did not open: $pane"
 t kill-server 2>/dev/null
 
 # doctor's own exit code is not asserted (see the header), only its line about this link

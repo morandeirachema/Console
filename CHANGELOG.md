@@ -4,6 +4,13 @@ All notable changes to **Console**. The format follows [Keep a Changelog](https:
 machines apply the repo with `git pull`, so entries are grouped by the day they landed on `main`, and a day
 that was tagged as a release carries its version (the first tag is `0.1.1`). Newest first.
 
+## Unreleased
+
+### Fixed
+
+- `prefix f` did nothing on tmux < 3.2 (RHEL 8), which has no popups: the project picker now opens in a window
+  there. The `old-tmux` CI job runs it.
+
 ## 0.2.3 — 2026-12-23
 
 Run `git pull && ./install.sh`, then reload tmux (`prefix r`, or restart it) to get session persistence.
